@@ -1,0 +1,96 @@
+"""Documentation, source provenance, JSON, and C-format validation."""
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f'duplicate JSON key: {key}')
+        result[key] = value
+    return result
+
+
+class ValidationTests(unittest.TestCase):
+    def test_json_and_lockfile(self):
+        paths = list((ROOT / 'frontend').glob('*.json'))
+        for path in paths:
+            with self.subTest(path=path.name):
+                json.loads(path.read_text(), object_pairs_hook=unique,
+                           parse_constant=lambda x: self.fail(f'invalid constant {x}'))
+        package = json.loads((ROOT / 'frontend/package.json').read_text())
+        lock = json.loads((ROOT / 'frontend/package-lock.json').read_text())
+        for kind in ['dependencies', 'devDependencies']:
+            self.assertEqual(package[kind], lock['packages'][''][kind])
+            for name, version in package[kind].items():
+                self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+
+    def test_vendor_hashes_and_licenses(self):
+        base = ROOT / 'vendor'
+        for line in (base / 'SHA256SUMS').read_text().splitlines():
+            expected, name = line.split('  ', 1)
+            self.assertEqual(hashlib.sha256((base / name).read_bytes()).hexdigest(), expected, name)
+        for license_path in ['civetweb/LICENSE.md', 'cjson/LICENSE']:
+            text = (base / license_path).read_text()
+            self.assertIn('Permission is hereby granted', text)
+        manifest = {line.split('  ', 1)[1] for line in (base / 'SHA256SUMS').read_text().splitlines()}
+        actual = {p.relative_to(base).as_posix() for folder in ['civetweb', 'cjson'] for p in (base / folder).iterdir() if p.is_file()}
+        self.assertEqual(manifest, actual)
+        attributes = subprocess.run(['git', 'check-attr', 'text', 'whitespace', '--',
+                                     'vendor/civetweb/match.inl', 'vendor/cjson/cJSON.c'],
+                                    cwd=ROOT, capture_output=True, text=True, check=True)
+        self.assertEqual(len(attributes.stdout.splitlines()), 4)
+        self.assertTrue(all(line.endswith(': unset') for line in attributes.stdout.splitlines()))
+
+    def test_markdown_links_and_structure(self):
+        files = [ROOT / 'README.md', ROOT / 'vendor/README.md']
+        files += [p for p in (ROOT / 'docs').glob('MVP*.md') if p.is_file()]
+        for path in files:
+            text = path.read_text()
+            self.assertTrue(text.startswith('# '), path.name)
+            self.assertEqual(text.count('```') % 2, 0, path.name)
+            for link in re.findall(r'\]\(([^)]+)\)', text):
+                if '://' not in link and not link.startswith('#'):
+                    target = (path.parent / link.split('#')[0]).resolve()
+                    if not target.exists() and 'docs' in target.parts:
+                        continue  # Existing user policy intentionally excludes local docs from Git.
+                    self.assertTrue(target.exists(), (path.name, link))
+
+    def test_teaching_plan(self):
+        path = ROOT / 'docs/MVP_V1_C_TEACHING_PLAN.md'
+        if not path.exists():
+            self.skipTest('Local docs are intentionally ignored by project policy')
+        text = path.read_text()
+        for token in ['Ownership', 'Transaction', 'Prepared statement', 'Regression test',
+                      'Resume prompt', 'src/cli.c', 'src/planner.c', 'src/server.c', '31',
+                      'ASan', '正式规划', '本轮直接实现']:
+            self.assertIn(token, text)
+        self.assertEqual(len(re.findall(r'^### 第 \d+ 课', text, re.M)), 9)
+
+    def test_c_format(self):
+        tool = shutil.which('clang-format')
+        fallback = pathlib.Path('/Library/Developer/CommandLineTools/usr/bin/clang-format')
+        if not tool and fallback.is_file():
+            tool = str(fallback)
+        self.assertTrue(tool, 'clang-format required for complete validation')
+        paths = sorted((ROOT / 'src').glob('*.c')) + sorted((ROOT / 'src').glob('*.h')) + [ROOT / 'tests/test_core.c']
+        result = subprocess.run([tool, '--dry-run', '--Werror'] + [str(p) for p in paths], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_start_script(self):
+        script = ROOT / 'scripts/start.command'
+        self.assertTrue(script.stat().st_mode & 0o111, 'Launcher must be executable')
+        result = subprocess.run(['zsh', '-n', str(script)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -1,0 +1,2 @@
+vendor/civetweb/** -text -whitespace
+vendor/cjson/** -text -whitespace

@@ -1,0 +1,893 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { command, loadState } from './api';
+import type { Action, Condition, Draft, Goal, Group, Kind, Progress, State } from './types';
+import './style.css';
+
+const today = new Date();
+const thisYear = today.getFullYear();
+const thisMonth = `${thisYear}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+const labels = { goal: '目标', group: '任务组', action: '行动', condition: '等待条件' };
+const statuses = { waiting: '等待结果', met: '条件已满足', unmet: '条件未满足' };
+const empty: State = { goals: [], groups: [], actions: [], links: [], conditions: [] };
+const monthName = (month: string) => `${Number(month.slice(5))} 月`;
+function Meter({ progress }: { progress: Progress }) {
+  const percent = progress.percent;
+  return (
+    <div className="meter">
+      <div className="meter-label">
+        <span>
+          {progress.completed} / {progress.total} 项行动
+        </span>
+        <strong>{percent === null ? '尚未设置行动' : `${Number(percent.toFixed(2))}%`}</strong>
+      </div>
+      <progress max={100} value={percent ?? 0} aria-label="行动准备进度" />
+    </div>
+  );
+}
+function App() {
+  const [state, setState] = useState<State>(empty);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [year, setYear] = useState(thisYear);
+  const [view, setView] = useState<'year' | 'month'>('year');
+  const [month, setMonth] = useState(thisMonth);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  async function refresh() {
+    const next = await loadState();
+    setState(next);
+    setLoaded(true);
+  }
+  useEffect(() => {
+    refresh().catch((e) => setError(String(e.message || e)));
+  }, []);
+  async function reload() {
+    setBusy(true);
+    setError('');
+    try {
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '读取失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+  function edit(kind: Kind, entity?: Goal | Group | Action | Condition) {
+    const base: Draft = {
+      kind,
+      title: '',
+      month,
+      purpose: '',
+      expectedMinutes: 0,
+      count: 1,
+      groupId: null,
+      goalIds: [],
+      goalId: state.goals[0]?.id ?? null,
+      preparationGoalId: null,
+      status: 'waiting',
+      result: '',
+    };
+    if (entity) {
+      Object.assign(base, entity);
+      if (kind === 'action')
+        base.goalIds = state.links.filter((l) => l.actionId === entity.id).map((l) => l.goalId);
+    }
+    setDraft(base);
+  }
+  async function mutate(op: string, data: object, close = false) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await command(op, data);
+      if (close) setDraft(null);
+      setNotice('已保存到本机');
+      try {
+        await refresh();
+      } catch {
+        setError('修改已保存，但读取最新数据失败。请点击刷新。');
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '请求失败';
+      if (close) throw new Error(`${message}。若网络中断，请刷新核对后再试。`);
+      setError(message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function save(d: Draft) {
+    const common = { ...(d.id ? { id: d.id } : {}), title: d.title.trim(), month: d.month || null };
+    const data =
+      d.kind === 'goal'
+        ? { ...common, purpose: d.purpose, expectedMinutes: d.expectedMinutes }
+        : d.kind === 'group'
+          ? { ...common, ...(!d.id ? { count: d.count, goalIds: d.goalIds } : {}) }
+          : d.kind === 'action'
+            ? { ...common, groupId: d.groupId, goalIds: d.goalIds }
+            : {
+                ...common,
+                goalId: d.goalId,
+                preparationGoalId: d.preparationGoalId,
+                status: d.status,
+                result: d.result,
+              };
+    await mutate(`${d.kind}.save`, data, true);
+  }
+  const goalName = (id: number) => state.goals.find((g) => g.id === id)?.title ?? '未知目标';
+  const linked = (id: number) =>
+    state.links.filter((l) => l.actionId === id).map((l) => goalName(l.goalId));
+  const allItems = [
+    ...state.goals,
+    ...state.groups,
+    ...state.conditions,
+    ...state.actions.map((a) => ({ ...a, month: a.scheduledMonth })),
+  ];
+  const years = [
+    ...new Set([
+      thisYear,
+      year,
+      ...allItems.map((i) => Number(i.month?.slice(0, 4))).filter(Boolean),
+    ]),
+  ].sort((a, b) => a - b);
+  const inMonth = (m: string) => ({
+    goals: state.goals.filter((g) => g.month === m),
+    groups: state.groups.filter((g) => g.month === m),
+    conditions: state.conditions.filter((c) => c.month === m),
+    actions: state.actions.filter((a) => a.scheduledMonth === m),
+  });
+  const selected = inMonth(month);
+  function ActionRow({ action }: { action: Action }) {
+    return (
+      <div
+        className={`action-row ${action.done ? 'done' : ''}`}
+        data-testid={`action-${action.id}`}
+      >
+        <label className="action-check">
+          <input
+            type="checkbox"
+            checked={action.done}
+            disabled={busy}
+            onChange={(e) =>
+              void mutate('action.complete', { id: action.id, done: e.target.checked })
+            }
+          />
+          <span>{action.title}</span>
+        </label>
+        <div className="action-meta">
+          <span>{action.scheduledMonth}</span>
+          <span>{linked(action.id).join(' · ') || '尚未关联目标'}</span>
+        </div>
+        <button
+          className="text-button"
+          aria-label={`编辑行动 ${action.title}`}
+          disabled={busy}
+          onClick={() => edit('action', action)}
+        >
+          编辑
+        </button>
+      </div>
+    );
+  }
+  function ConditionCard({ condition: c }: { condition: Condition }) {
+    return (
+      <article className="condition-card" data-testid={`condition-${c.id}`}>
+        <div className="card-top">
+          <span className={`status ${c.status}`}>{statuses[c.status]}</span>
+          <button
+            className="text-button"
+            disabled={busy}
+            onClick={() => edit('condition', c)}
+            aria-label={`编辑条件 ${c.title}`}
+          >
+            编辑
+          </button>
+        </div>
+        <h4>{c.title}</h4>
+        <p>
+          用于 {goalName(c.goalId)} · {c.month}
+        </p>
+        {c.preparationGoalId && <p>当前准备：{goalName(c.preparationGoalId)}</p>}
+        <p className="result">{c.result || '实际结果尚未记录'}</p>
+      </article>
+    );
+  }
+  return (
+    <div className="app-shell">
+      <aside className="rail">
+        <a className="brand" href="#" aria-label="行程首页">
+          <span className="brand-icon">行</span>
+          <span>
+            行程<small>STUDENT PLANNER</small>
+          </span>
+        </a>
+        <div className="rail-label">我的规划</div>
+        <button className="nav-active" onClick={() => setView('year')}>
+          <span>▦</span> 年度时间轴
+        </button>
+        <a className="nav-link" href="#goals">
+          <span>◎</span> 目标与准备
+        </a>
+        <div className="rail-note">
+          <span className="dot" /> 本机保存<p>每一步行动，都有去处。</p>
+        </div>
+      </aside>
+      <main>
+        <header className="topbar">
+          <span>
+            我的工作台 <span className="slash">/</span> 学生规划
+          </span>
+          <div>
+            <span className="save-status" role="status">
+              {busy ? '正在保存…' : notice || (loaded ? '数据已读取' : '正在读取…')}
+            </span>
+            <button className="text-button" onClick={() => void reload()} disabled={busy}>
+              刷新
+            </button>
+          </div>
+        </header>
+        <div className="content">
+          <section className="intro">
+            <div>
+              <p className="eyebrow">MAKE ROOM FOR WHAT MATTERS</p>
+              <h1>
+                让今天的行动，
+                <br className="mobile-break" />
+                靠近未来。
+              </h1>
+              <p className="subtitle">把目标放进时间里，让每一步准备都清晰可见。</p>
+            </div>
+            <button className="primary" disabled={!loaded || busy} onClick={() => edit('goal')}>
+              ＋ 新建目标
+            </button>
+          </section>
+          {error && (
+            <div className="error-banner" role="alert">
+              {error}
+              <button onClick={() => void reload()} disabled={busy}>
+                重新读取
+              </button>
+            </div>
+          )}
+          <section className="summary" aria-label="规划概览">
+            <div>
+              <span>正在规划的目标</span>
+              <strong>
+                {state.goals.length.toString().padStart(2, '0')}
+                <small>个</small>
+              </strong>
+            </div>
+            <div>
+              <span>已完成的具体行动</span>
+              <strong>
+                {state.actions.filter((a) => a.done).length}
+                <small>/ {state.actions.length} 项</small>
+              </strong>
+            </div>
+            <div>
+              <span>等待中的外部条件</span>
+              <strong>
+                {state.conditions
+                  .filter((c) => c.status === 'waiting')
+                  .length.toString()
+                  .padStart(2, '0')}
+                <small>项</small>
+              </strong>
+            </div>
+            <p>
+              行动进度记录准备程度
+              <br />
+              实际结果由你另行确认 <span>↗</span>
+            </p>
+          </section>
+          <div className="workspace">
+            <section className="timeline">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">YOUR ROAD AHEAD</p>
+                  <h2>
+                    时间轴 <span>Timeline</span>
+                  </h2>
+                </div>
+                <div className="switch" aria-label="时间轴视图">
+                  <button aria-pressed={view === 'year'} onClick={() => setView('year')}>
+                    年度
+                  </button>
+                  <button aria-pressed={view === 'month'} onClick={() => setView('month')}>
+                    月度
+                  </button>
+                </div>
+              </div>
+              <div className="timeline-toolbar">
+                <div className="year-picker">
+                  <button
+                    aria-label="上一年"
+                    disabled={year <= 1900}
+                    onClick={() => {
+                      setYear(year - 1);
+                      setMonth(`${year - 1}-${month.slice(5)}`);
+                    }}
+                  >
+                    ‹
+                  </button>
+                  <select
+                    aria-label="年份"
+                    value={year}
+                    onChange={(e) => {
+                      setYear(Number(e.target.value));
+                      setMonth(`${e.target.value}-${month.slice(5)}`);
+                    }}
+                  >
+                    {years.map((y) => (
+                      <option key={y}>{y}</option>
+                    ))}
+                  </select>
+                  <button
+                    aria-label="下一年"
+                    disabled={year >= 9999}
+                    onClick={() => {
+                      setYear(year + 1);
+                      setMonth(`${year + 1}-${month.slice(5)}`);
+                    }}
+                  >
+                    ›
+                  </button>
+                </div>
+                <button
+                  className="outline"
+                  disabled={!loaded || busy}
+                  onClick={() => edit('group')}
+                >
+                  ＋ 添加任务组
+                </button>
+                <button
+                  className="text-button"
+                  disabled={!loaded || busy}
+                  onClick={() => edit('action')}
+                >
+                  添加行动
+                </button>
+              </div>
+              {view === 'year' ? (
+                <div className="month-grid">
+                  {Array.from({ length: 12 }, (_, i) => {
+                    const m = `${year}-${String(i + 1).padStart(2, '0')}`;
+                    const items = inMonth(m);
+                    const separateActions = items.actions.filter(
+                      (a) =>
+                        !a.groupId || state.groups.find((g) => g.id === a.groupId)?.month !== m,
+                    );
+                    const count =
+                      items.goals.length +
+                      items.groups.length +
+                      items.conditions.length +
+                      separateActions.length;
+                    return (
+                      <button
+                        key={m}
+                        className={`month-tile ${m === thisMonth ? 'current' : ''}`}
+                        aria-label={`查看 ${m}`}
+                        onClick={() => {
+                          setMonth(m);
+                          setView('month');
+                        }}
+                      >
+                        <div className="month-top">
+                          <strong>
+                            {String(i + 1).padStart(2, '0')}
+                            <small>月</small>
+                          </strong>
+                          {m === thisMonth && <span>本月</span>}
+                        </div>
+                        <div className="month-events">
+                          {separateActions.slice(0, 2).map((a) => (
+                            <p key={`action-${a.id}`}>
+                              <span className="event-dot task" />
+                              {a.title}
+                            </p>
+                          ))}
+                          {items.goals.slice(0, 2).map((g) => (
+                            <p key={g.id}>
+                              <span className="event-dot goal" />
+                              {g.title}
+                            </p>
+                          ))}
+                          {items.groups.slice(0, 1).map((g) => (
+                            <p key={g.id}>
+                              <span className="event-dot task" />
+                              {g.title}
+                            </p>
+                          ))}
+                          {items.conditions.slice(0, 1).map((c) => (
+                            <p key={c.id}>
+                              <span className="event-dot waiting" />
+                              {c.title}
+                            </p>
+                          ))}
+                          {!count && (
+                            <p className="muted">
+                              {items.actions.length
+                                ? `${items.actions.length} 项行动`
+                                : '留白，也是一种安排'}
+                            </p>
+                          )}
+                        </div>
+                        <footer>
+                          {items.actions.length} 项行动 <span>查看 →</span>
+                        </footer>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="month-detail">
+                  <div className="month-selector">
+                    <h3>
+                      {year} 年 {monthName(month)}
+                    </h3>
+                    <select
+                      aria-label="月份"
+                      value={month.slice(5)}
+                      onChange={(e) => setMonth(`${year}-${e.target.value}`)}
+                    >
+                      {Array.from({ length: 12 }, (_, i) => (
+                        <option key={i} value={String(i + 1).padStart(2, '0')}>
+                          {i + 1} 月
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {selected.goals.map((g) => (
+                    <div className="scheduled-goal" key={g.id}>
+                      <span className="event-dot goal" />
+                      <div>
+                        <strong>{g.title}</strong>
+                        <p>{g.purpose || '目标已安排在本月'}</p>
+                      </div>
+                      <button
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => edit('goal', g)}
+                      >
+                        编辑目标
+                      </button>
+                    </div>
+                  ))}
+                  {selected.groups.map((g) => (
+                    <details className="group-card" key={g.id} data-testid={`group-${g.id}`}>
+                      <summary>
+                        <div>
+                          <span className="badge">任务组</span>
+                          <strong>{g.title}</strong>
+                        </div>
+                        <span>
+                          {g.completed} / {g.total} 项 <span className="chevron">⌄</span>
+                        </span>
+                      </summary>
+                      <div className="group-body">
+                        <Meter progress={g} />
+                        <div className="group-tools">
+                          <button
+                            className="text-button"
+                            disabled={busy}
+                            onClick={() => edit('group', g)}
+                          >
+                            编辑任务组
+                          </button>
+                          <button
+                            className="text-button"
+                            disabled={busy}
+                            onClick={() => {
+                              edit('action');
+                              setDraft((d) => (d ? { ...d, groupId: g.id, month: '' } : d));
+                            }}
+                          >
+                            ＋ 为此组添加行动
+                          </button>
+                        </div>
+                        {state.actions
+                          .filter((a) => a.groupId === g.id)
+                          .map((a) => (
+                            <ActionRow key={a.id} action={a} />
+                          ))}
+                      </div>
+                    </details>
+                  ))}
+                  {selected.actions
+                    .filter(
+                      (a) =>
+                        !a.groupId || state.groups.find((g) => g.id === a.groupId)?.month !== month,
+                    )
+                    .map((a) => (
+                      <ActionRow key={a.id} action={a} />
+                    ))}
+                  {selected.conditions.map((c) => (
+                    <ConditionCard key={c.id} condition={c} />
+                  ))}
+                  {!selected.goals.length &&
+                    !selected.groups.length &&
+                    !selected.actions.length &&
+                    !selected.conditions.length && (
+                      <div className="empty-month">
+                        <span>＋</span>
+                        <h3>这个月，还留着可能。</h3>
+                        <p>添加一个目标或一组具体行动，开始安排。</p>
+                      </div>
+                    )}
+                </div>
+              )}
+              <p className="timeline-legend">
+                <span>
+                  <i className="event-dot goal" />
+                  目标
+                </span>
+                <span>
+                  <i className="event-dot task" />
+                  任务组
+                </span>
+                <span>
+                  <i className="event-dot waiting" />
+                  等待条件
+                </span>
+              </p>
+            </section>
+            <aside className="goals-panel" id="goals">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">THE BIGGER PICTURE</p>
+                  <h2>目标与准备</h2>
+                </div>
+                <span className="number-badge">{state.goals.length}</span>
+              </div>
+              <p className="panel-hint">包含未来目标，准备与结果分别记录。</p>
+              {!state.goals.length && (
+                <div className="empty-goals">
+                  <span>◎</span>
+                  <h3>先给努力一个方向</h3>
+                  <p>创建目标，再把具体行动关联进来。</p>
+                  <button
+                    className="outline"
+                    disabled={!loaded || busy}
+                    onClick={() => edit('goal')}
+                  >
+                    创建第一个目标
+                  </button>
+                </div>
+              )}
+              {state.goals.map((g) => (
+                <article className="goal-card" key={g.id} data-testid={`goal-${g.id}`}>
+                  <div className="card-top">
+                    <span className="goal-date">{g.month}</span>
+                    <button
+                      className="text-button"
+                      disabled={busy}
+                      aria-label={`编辑目标 ${g.title}`}
+                      onClick={() => edit('goal', g)}
+                    >
+                      编辑
+                    </button>
+                  </div>
+                  <h3>{g.title}</h3>
+                  <p>{g.purpose || '为这个目标积累准备'}</p>
+                  {g.expectedMinutes > 0 && (
+                    <p className="time-estimate">预计投入 {g.expectedMinutes} 分钟</p>
+                  )}
+                  <Meter progress={g} />
+                  <details className="goal-links">
+                    <summary>
+                      关联行动与等待条件 <span>↗</span>
+                    </summary>
+                    <ul>
+                      {state.links
+                        .filter((l) => l.goalId === g.id)
+                        .map((l) => {
+                          const a = state.actions.find((a) => a.id === l.actionId);
+                          return (
+                            a && (
+                              <li key={a.id}>
+                                {a.done ? '✓' : '○'} {a.title}
+                                <small>{a.scheduledMonth}</small>
+                              </li>
+                            )
+                          );
+                        })}
+                    </ul>
+                    {state.conditions
+                      .filter((c) => c.goalId === g.id)
+                      .map((c) => (
+                        <ConditionCard key={c.id} condition={c} />
+                      ))}
+                    <button
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() => {
+                        edit('condition');
+                        setDraft((d) => (d ? { ...d, goalId: g.id, month: g.month } : d));
+                      }}
+                    >
+                      ＋ 添加等待条件
+                    </button>
+                  </details>
+                </article>
+              ))}
+              <div className="gentle-note">
+                <span>↗</span>
+                <p>
+                  完成准备，是向前一步。
+                  <br />
+                  成绩与申请结果，留给事实确认。
+                </p>
+              </div>
+            </aside>
+          </div>
+          <footer className="page-footer">
+            行程 / 每一步，都算数。<span>本机数据 · 手动记录</span>
+          </footer>
+        </div>
+      </main>
+      {draft && (
+        <Editor
+          key={`${draft.kind}-${draft.id ?? 'new'}`}
+          draft={draft}
+          state={state}
+          busy={busy}
+          onClose={() => setDraft(null)}
+          onSave={save}
+        />
+      )}
+    </div>
+  );
+}
+function Editor({
+  draft: initial,
+  state,
+  busy,
+  onClose,
+  onSave,
+}: {
+  draft: Draft;
+  state: State;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (d: Draft) => Promise<void>;
+}) {
+  const [d, setD] = useState(initial);
+  const [error, setError] = useState('');
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  const update = <K extends keyof Draft>(key: K, value: Draft[K]) =>
+    setD((current) => ({ ...current, [key]: value }));
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onClose();
+      }}
+      aria-labelledby="editor-title"
+    >
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setError('');
+          try {
+            await onSave(d);
+          } catch (e) {
+            setError(e instanceof Error ? e.message : '保存失败');
+          }
+        }}
+      >
+        <div className="dialog-heading">
+          <div>
+            <p className="eyebrow">PLAN WITH INTENTION</p>
+            <h2 id="editor-title">
+              {d.id ? '编辑' : '新建'}
+              {labels[d.kind]}
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="text-button"
+            aria-label="关闭表单"
+            disabled={busy}
+            onClick={onClose}
+          >
+            ✕
+          </button>
+        </div>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <fieldset disabled={busy}>
+          <label>
+            名称
+            <input
+              autoFocus
+              required
+              maxLength={d.kind === 'group' ? 160 : 170}
+              value={d.title}
+              onChange={(e) => update('title', e.target.value)}
+              placeholder={d.kind === 'group' ? '例如：30 道挑战题' : '给这一步一个清晰的名字'}
+            />
+          </label>
+          <label>
+            安排月份
+            <input
+              type="month"
+              min="1900-01"
+              max="9999-12"
+              required={d.kind !== 'action' || !d.groupId}
+              value={d.month ?? ''}
+              onChange={(e) => update('month', e.target.value)}
+            />
+            {d.kind === 'action' && d.groupId && <small>留空则沿用任务组月份。</small>}
+          </label>
+          {d.kind === 'goal' && (
+            <>
+              <label>
+                目标目的
+                <textarea
+                  maxLength={1300}
+                  value={d.purpose}
+                  onChange={(e) => update('purpose', e.target.value)}
+                  placeholder="为什么想完成这个目标？"
+                />
+              </label>
+              <label>
+                预计投入（分钟）
+                <input
+                  type="number"
+                  min={0}
+                  max={10000000}
+                  step={1}
+                  required
+                  value={d.expectedMinutes}
+                  onChange={(e) => update('expectedMinutes', Number(e.target.value))}
+                />
+              </label>
+            </>
+          )}
+          {d.kind === 'group' && !d.id && (
+            <label>
+              具体行动数量
+              <input
+                type="number"
+                min={1}
+                max={500}
+                step={1}
+                required
+                value={d.count}
+                onChange={(e) => update('count', Number(e.target.value))}
+              />
+              <small>自动创建编号行动，每项等额计入关联目标。</small>
+            </label>
+          )}
+          {d.kind === 'action' && (
+            <label>
+              所属任务组
+              <select
+                value={d.groupId ?? ''}
+                onChange={(e) => update('groupId', e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">独立行动</option>
+                {state.groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {(d.kind === 'action' || (d.kind === 'group' && !d.id)) && (
+            <div className="field">
+              <span>关联目标（可多选）</span>
+              <div className="goal-options">
+                {state.goals.length ? (
+                  state.goals.map((g) => (
+                    <label key={g.id}>
+                      <input
+                        type="checkbox"
+                        checked={d.goalIds.includes(g.id)}
+                        onChange={(e) =>
+                          update(
+                            'goalIds',
+                            e.target.checked
+                              ? [...d.goalIds, g.id]
+                              : d.goalIds.filter((id) => id !== g.id),
+                          )
+                        }
+                      />
+                      {g.title}
+                      <small>{g.month}</small>
+                    </label>
+                  ))
+                ) : (
+                  <p>尚无目标。可以先保存，之后编辑行动添加关联。</p>
+                )}
+              </div>
+            </div>
+          )}
+          {d.kind === 'condition' && (
+            <>
+              <label>
+                用于目标
+                <select
+                  required
+                  value={d.goalId ?? ''}
+                  onChange={(e) => update('goalId', Number(e.target.value))}
+                >
+                  <option value="" disabled>
+                    请选择
+                  </option>
+                  {state.goals.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                关联当前准备
+                <select
+                  value={d.preparationGoalId ?? ''}
+                  onChange={(e) =>
+                    update('preparationGoalId', e.target.value ? Number(e.target.value) : null)
+                  }
+                >
+                  <option value="">暂不关联</option>
+                  {state.goals.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                实际条件状态
+                <select
+                  value={d.status}
+                  onChange={(e) => update('status', e.target.value as Condition['status'])}
+                >
+                  {Object.entries(statuses).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                实际结果
+                <textarea
+                  maxLength={1300}
+                  value={d.result}
+                  onChange={(e) => update('result', e.target.value)}
+                  placeholder="尚未公布可留空；公布后手动记录"
+                />
+              </label>
+              <p className="field-note">完成关联行动不会自动改变这里的状态。</p>
+            </>
+          )}
+        </fieldset>
+        <div className="dialog-footer">
+          <button type="button" className="outline" disabled={busy} onClick={onClose}>
+            取消
+          </button>
+          <button className="primary" type="submit" disabled={busy}>
+            {busy ? '保存中…' : '保存' + labels[d.kind]}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);
