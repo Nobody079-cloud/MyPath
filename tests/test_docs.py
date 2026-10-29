@@ -85,6 +85,20 @@ class ValidationTests(unittest.TestCase):
         result = subprocess.run([tool, '--dry-run', '--Werror'] + [str(p) for p in paths], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_pstack_marketplace(self):
+        path = ROOT / '.agents/plugins/marketplace.json'
+        marketplace = json.loads(path.read_text(), object_pairs_hook=unique)
+        self.assertEqual(marketplace['name'], 'task-priority-plugins')
+        self.assertEqual(len(marketplace['plugins']), 1)
+        plugin = marketplace['plugins'][0]
+        self.assertEqual(plugin['name'], 'pstack')
+        self.assertEqual(plugin['source']['source'], 'git-subdir')
+        self.assertEqual(plugin['source']['url'], 'https://github.com/cursor/plugins.git')
+        self.assertEqual(plugin['source']['path'], './pstack')
+        self.assertRegex(plugin['source']['sha'], r'^[0-9a-f]{40}$')
+        self.assertEqual(plugin['policy']['installation'], 'AVAILABLE')
+        self.assertEqual(plugin['policy']['authentication'], 'ON_INSTALL')
+
     def test_start_script(self):
         script = ROOT / 'scripts/start.command'
         self.assertTrue(script.stat().st_mode & 0o111, 'Launcher must be executable')
