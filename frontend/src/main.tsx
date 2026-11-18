@@ -3,11 +3,21 @@ import { createRoot } from 'react-dom/client';
 import { command, loadState } from './api';
 import type { Action, Condition, Draft, Goal, Group, Kind, Progress, State } from './types';
 import './style.css';
+import { GoalsView } from './GoalsView';
+import { Workflow } from './Workflow';
+import { NewItem, labels } from './NewItem';
 
 const today = new Date();
 const thisYear = today.getFullYear();
 const thisMonth = `${thisYear}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-const labels = { goal: '目标', group: '任务组', action: '行动', condition: '等待条件' };
+const sections = [
+  { id: 'timeline', title: '年度时间轴', icon: '▦' },
+  { id: 'goals', title: '目标与准备', icon: '◎' },
+  { id: 'workflow', title: '图示', icon: '⑂' },
+] as const;
+function currentSection() {
+  return sections.find(({ id }) => window.location.hash === `#${id}`)?.id ?? 'timeline';
+}
 const statuses = { waiting: '等待结果', met: '条件已满足', unmet: '条件未满足' };
 const empty: State = { goals: [], groups: [], actions: [], links: [], conditions: [] };
 const monthName = (month: string) => `${Number(month.slice(5))} 月`;
@@ -31,10 +41,24 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [year, setYear] = useState(thisYear);
+  const [section, setSection] = useState(currentSection);
   const [view, setView] = useState<'year' | 'month'>('year');
   const [month, setMonth] = useState(thisMonth);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const year = Number(month.slice(0, 4));
+  useEffect(() => {
+    const sync = () => {
+      setSection(currentSection());
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  function stepPeriod(direction: -1 | 1) {
+    const step = view === 'year' ? 12 : 1;
+    const index = year * 12 + Number(month.slice(5)) - 1 + direction * step;
+    setMonth(`${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`);
+  }
   async function refresh() {
     const next = await loadState();
     setState(next);
@@ -127,7 +151,9 @@ function App() {
   const years = [
     ...new Set([
       thisYear,
+      Math.max(1900, year - 1),
       year,
+      Math.min(9999, year + 1),
       ...allItems.map((i) => Number(i.month?.slice(0, 4))).filter(Boolean),
     ]),
   ].sort((a, b) => a - b);
@@ -193,22 +219,97 @@ function App() {
       </article>
     );
   }
+  function renderGoal(g: Goal) {
+    return (
+      <article className="goal-card" key={g.id} data-testid={`goal-${g.id}`}>
+        <div className="card-top">
+          <span className="goal-date">{g.month}</span>
+          <button
+            className="text-button"
+            disabled={busy}
+            aria-label={`编辑目标 ${g.title}`}
+            onClick={() => edit('goal', g)}
+          >
+            编辑
+          </button>
+        </div>
+        <h3>{g.title}</h3>
+        <p>{g.purpose || '为这个目标积累准备'}</p>
+        {g.expectedMinutes > 0 && (
+          <p className="time-estimate">预计投入 {g.expectedMinutes} 分钟</p>
+        )}
+        <Meter progress={g} />
+        <details className="goal-links">
+          <summary>
+            关联行动与等待条件 <span>↗</span>
+          </summary>
+          <ul>
+            {state.links
+              .filter((l) => l.goalId === g.id)
+              .map((l) => {
+                const a = state.actions.find((a) => a.id === l.actionId);
+                return (
+                  a && (
+                    <li key={a.id}>
+                      {a.done ? '✓' : '○'} {a.title}
+                      <small>{a.scheduledMonth}</small>
+                    </li>
+                  )
+                );
+              })}
+          </ul>
+          {state.conditions
+            .filter((c) => c.goalId === g.id)
+            .map((c) => (
+              <ConditionCard key={c.id} condition={c} />
+            ))}
+          <button
+            className="text-button"
+            disabled={busy}
+            onClick={() => {
+              edit('condition');
+              setDraft((d) => (d ? { ...d, goalId: g.id, month: g.month } : d));
+            }}
+          >
+            ＋ 添加等待条件
+          </button>
+        </details>
+      </article>
+    );
+  }
   return (
     <div className="app-shell">
       <aside className="rail">
-        <a className="brand" href="#" aria-label="行程首页">
-          <span className="brand-icon">行</span>
+        <a
+          className="brand"
+          href="#timeline"
+          aria-label="My Path 首页"
+          onClick={() => setView('year')}
+        >
+          <span className="brand-icon" aria-hidden="true">
+            MP
+          </span>
           <span>
-            行程<small>STUDENT PLANNER</small>
+            My Path<small>STUDENT PLANNER</small>
           </span>
         </a>
         <div className="rail-label">我的规划</div>
-        <button className="nav-active" onClick={() => setView('year')}>
-          <span>▦</span> 年度时间轴
-        </button>
-        <a className="nav-link" href="#goals">
-          <span>◎</span> 目标与准备
-        </a>
+        <nav className="rail-nav" aria-label="我的规划">
+          {sections.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              aria-current={section === item.id ? 'page' : undefined}
+              onClick={() => {
+                if (item.id === 'timeline') setView('year');
+                window.location.hash = item.id;
+              }}
+            >
+              <span aria-hidden="true">{item.icon}</span>
+              {item.title}
+            </button>
+          ))}
+        </nav>
         <div className="rail-note">
           <span className="dot" /> 本机保存<p>每一步行动，都有去处。</p>
         </div>
@@ -230,17 +331,9 @@ function App() {
         <div className="content">
           <section className="intro">
             <div>
-              <p className="eyebrow">MAKE ROOM FOR WHAT MATTERS</p>
-              <h1>
-                让今天的行动，
-                <br className="mobile-break" />
-                靠近未来。
-              </h1>
-              <p className="subtitle">把目标放进时间里，让每一步准备都清晰可见。</p>
+              <h1 lang="en">Direction, Goals and Steps</h1>
             </div>
-            <button className="primary" disabled={!loaded || busy} onClick={() => edit('goal')}>
-              ＋ 新建目标
-            </button>
+            <NewItem disabled={!loaded || busy} hasGoals={state.goals.length > 0} onChoose={edit} />
           </section>
           {error && (
             <div className="error-banner" role="alert">
@@ -250,379 +343,326 @@ function App() {
               </button>
             </div>
           )}
-          <section className="summary" aria-label="规划概览">
-            <div>
-              <span>正在规划的目标</span>
-              <strong>
-                {state.goals.length.toString().padStart(2, '0')}
-                <small>个</small>
-              </strong>
-            </div>
-            <div>
-              <span>已完成的具体行动</span>
-              <strong>
-                {state.actions.filter((a) => a.done).length}
-                <small>/ {state.actions.length} 项</small>
-              </strong>
-            </div>
-            <div>
-              <span>等待中的外部条件</span>
-              <strong>
-                {state.conditions
-                  .filter((c) => c.status === 'waiting')
-                  .length.toString()
-                  .padStart(2, '0')}
-                <small>项</small>
-              </strong>
-            </div>
-            <p>
-              行动进度记录准备程度
-              <br />
-              实际结果由你另行确认 <span>↗</span>
-            </p>
-          </section>
-          <div className="workspace">
-            <section className="timeline">
-              <div className="section-heading">
+          {section === 'timeline' ? (
+            <>
+              <section className="summary" aria-label="规划概览">
                 <div>
-                  <p className="eyebrow">YOUR ROAD AHEAD</p>
-                  <h2>
-                    时间轴 <span>Timeline</span>
-                  </h2>
+                  <span>正在规划的目标</span>
+                  <strong>
+                    {state.goals.length.toString().padStart(2, '0')}
+                    <small>个</small>
+                  </strong>
                 </div>
-                <div className="switch" aria-label="时间轴视图">
-                  <button aria-pressed={view === 'year'} onClick={() => setView('year')}>
-                    年度
-                  </button>
-                  <button aria-pressed={view === 'month'} onClick={() => setView('month')}>
-                    月度
-                  </button>
+                <div>
+                  <span>已完成的具体行动</span>
+                  <strong>
+                    {state.actions.filter((a) => a.done).length}
+                    <small>/ {state.actions.length} 项</small>
+                  </strong>
                 </div>
-              </div>
-              <div className="timeline-toolbar">
-                <div className="year-picker">
-                  <button
-                    aria-label="上一年"
-                    disabled={year <= 1900}
-                    onClick={() => {
-                      setYear(year - 1);
-                      setMonth(`${year - 1}-${month.slice(5)}`);
-                    }}
-                  >
-                    ‹
-                  </button>
-                  <select
-                    aria-label="年份"
-                    value={year}
-                    onChange={(e) => {
-                      setYear(Number(e.target.value));
-                      setMonth(`${e.target.value}-${month.slice(5)}`);
-                    }}
-                  >
-                    {years.map((y) => (
-                      <option key={y}>{y}</option>
-                    ))}
-                  </select>
-                  <button
-                    aria-label="下一年"
-                    disabled={year >= 9999}
-                    onClick={() => {
-                      setYear(year + 1);
-                      setMonth(`${year + 1}-${month.slice(5)}`);
-                    }}
-                  >
-                    ›
-                  </button>
+                <div>
+                  <span>等待中的外部条件</span>
+                  <strong>
+                    {state.conditions
+                      .filter((c) => c.status === 'waiting')
+                      .length.toString()
+                      .padStart(2, '0')}
+                    <small>项</small>
+                  </strong>
                 </div>
-                <button
-                  className="outline"
-                  disabled={!loaded || busy}
-                  onClick={() => edit('group')}
-                >
-                  ＋ 添加任务组
-                </button>
-                <button
-                  className="text-button"
-                  disabled={!loaded || busy}
-                  onClick={() => edit('action')}
-                >
-                  添加行动
-                </button>
-              </div>
-              {view === 'year' ? (
-                <div className="month-grid">
-                  {Array.from({ length: 12 }, (_, i) => {
-                    const m = `${year}-${String(i + 1).padStart(2, '0')}`;
-                    const items = inMonth(m);
-                    const separateActions = items.actions.filter(
-                      (a) =>
-                        !a.groupId || state.groups.find((g) => g.id === a.groupId)?.month !== m,
-                    );
-                    const count =
-                      items.goals.length +
-                      items.groups.length +
-                      items.conditions.length +
-                      separateActions.length;
-                    return (
-                      <button
-                        key={m}
-                        className={`month-tile ${m === thisMonth ? 'current' : ''}`}
-                        aria-label={`查看 ${m}`}
-                        onClick={() => {
-                          setMonth(m);
-                          setView('month');
-                        }}
-                      >
-                        <div className="month-top">
-                          <strong>
-                            {String(i + 1).padStart(2, '0')}
-                            <small>月</small>
-                          </strong>
-                          {m === thisMonth && <span>本月</span>}
-                        </div>
-                        <div className="month-events">
-                          {separateActions.slice(0, 2).map((a) => (
-                            <p key={`action-${a.id}`}>
-                              <span className="event-dot task" />
-                              {a.title}
-                            </p>
-                          ))}
-                          {items.goals.slice(0, 2).map((g) => (
-                            <p key={g.id}>
-                              <span className="event-dot goal" />
-                              {g.title}
-                            </p>
-                          ))}
-                          {items.groups.slice(0, 1).map((g) => (
-                            <p key={g.id}>
-                              <span className="event-dot task" />
-                              {g.title}
-                            </p>
-                          ))}
-                          {items.conditions.slice(0, 1).map((c) => (
-                            <p key={c.id}>
-                              <span className="event-dot waiting" />
-                              {c.title}
-                            </p>
-                          ))}
-                          {!count && (
-                            <p className="muted">
-                              {items.actions.length
-                                ? `${items.actions.length} 项行动`
-                                : '留白，也是一种安排'}
-                            </p>
-                          )}
-                        </div>
-                        <footer>
-                          {items.actions.length} 项行动 <span>查看 →</span>
-                        </footer>
+                <p>
+                  行动进度记录准备程度
+                  <br />
+                  实际结果由你另行确认 <span>↗</span>
+                </p>
+              </section>
+              <div className="workspace">
+                <section className="timeline">
+                  <div className="section-heading">
+                    <div>
+                      <p className="eyebrow">YOUR ROAD AHEAD</p>
+                      <h2>
+                        时间轴 <span>Timeline</span>
+                      </h2>
+                    </div>
+                    <div className="switch" aria-label="时间轴视图">
+                      <button aria-pressed={view === 'year'} onClick={() => setView('year')}>
+                        年度
                       </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="month-detail">
-                  <div className="month-selector">
-                    <h3>
-                      {year} 年 {monthName(month)}
-                    </h3>
-                    <select
-                      aria-label="月份"
-                      value={month.slice(5)}
-                      onChange={(e) => setMonth(`${year}-${e.target.value}`)}
-                    >
-                      {Array.from({ length: 12 }, (_, i) => (
-                        <option key={i} value={String(i + 1).padStart(2, '0')}>
-                          {i + 1} 月
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {selected.goals.map((g) => (
-                    <div className="scheduled-goal" key={g.id}>
-                      <span className="event-dot goal" />
-                      <div>
-                        <strong>{g.title}</strong>
-                        <p>{g.purpose || '目标已安排在本月'}</p>
-                      </div>
-                      <button
-                        className="text-button"
-                        disabled={busy}
-                        onClick={() => edit('goal', g)}
-                      >
-                        编辑目标
+                      <button aria-pressed={view === 'month'} onClick={() => setView('month')}>
+                        月度
                       </button>
                     </div>
-                  ))}
-                  {selected.groups.map((g) => (
-                    <details className="group-card" key={g.id} data-testid={`group-${g.id}`}>
-                      <summary>
-                        <div>
-                          <span className="badge">任务组</span>
-                          <strong>{g.title}</strong>
-                        </div>
-                        <span>
-                          {g.completed} / {g.total} 项 <span className="chevron">⌄</span>
-                        </span>
-                      </summary>
-                      <div className="group-body">
-                        <Meter progress={g} />
-                        <div className="group-tools">
-                          <button
-                            className="text-button"
-                            disabled={busy}
-                            onClick={() => edit('group', g)}
-                          >
-                            编辑任务组
-                          </button>
-                          <button
-                            className="text-button"
-                            disabled={busy}
-                            onClick={() => {
-                              edit('action');
-                              setDraft((d) => (d ? { ...d, groupId: g.id, month: '' } : d));
-                            }}
-                          >
-                            ＋ 为此组添加行动
-                          </button>
-                        </div>
-                        {state.actions
-                          .filter((a) => a.groupId === g.id)
-                          .map((a) => (
-                            <ActionRow key={a.id} action={a} />
-                          ))}
-                      </div>
-                    </details>
-                  ))}
-                  {selected.actions
-                    .filter(
-                      (a) =>
-                        !a.groupId || state.groups.find((g) => g.id === a.groupId)?.month !== month,
-                    )
-                    .map((a) => (
-                      <ActionRow key={a.id} action={a} />
-                    ))}
-                  {selected.conditions.map((c) => (
-                    <ConditionCard key={c.id} condition={c} />
-                  ))}
-                  {!selected.goals.length &&
-                    !selected.groups.length &&
-                    !selected.actions.length &&
-                    !selected.conditions.length && (
-                      <div className="empty-month">
-                        <span>＋</span>
-                        <h3>这个月，还留着可能。</h3>
-                        <p>添加一个目标或一组具体行动，开始安排。</p>
-                      </div>
-                    )}
-                </div>
-              )}
-              <p className="timeline-legend">
-                <span>
-                  <i className="event-dot goal" />
-                  目标
-                </span>
-                <span>
-                  <i className="event-dot task" />
-                  任务组
-                </span>
-                <span>
-                  <i className="event-dot waiting" />
-                  等待条件
-                </span>
-              </p>
-            </section>
-            <aside className="goals-panel" id="goals">
-              <div className="section-heading">
-                <div>
-                  <p className="eyebrow">THE BIGGER PICTURE</p>
-                  <h2>目标与准备</h2>
-                </div>
-                <span className="number-badge">{state.goals.length}</span>
-              </div>
-              <p className="panel-hint">包含未来目标，准备与结果分别记录。</p>
-              {!state.goals.length && (
-                <div className="empty-goals">
-                  <span>◎</span>
-                  <h3>先给努力一个方向</h3>
-                  <p>创建目标，再把具体行动关联进来。</p>
-                  <button
-                    className="outline"
-                    disabled={!loaded || busy}
-                    onClick={() => edit('goal')}
-                  >
-                    创建第一个目标
-                  </button>
-                </div>
-              )}
-              {state.goals.map((g) => (
-                <article className="goal-card" key={g.id} data-testid={`goal-${g.id}`}>
-                  <div className="card-top">
-                    <span className="goal-date">{g.month}</span>
+                  </div>
+                  <div className="timeline-toolbar">
+                    <div className="year-picker">
+                      <button
+                        aria-label={view === 'year' ? '上一年' : '上个月'}
+                        disabled={view === 'year' ? year <= 1900 : month === '1900-01'}
+                        onClick={() => stepPeriod(-1)}
+                      >
+                        ‹
+                      </button>
+                      <select
+                        aria-label="年份"
+                        value={year}
+                        onChange={(e) => {
+                          setMonth(`${e.target.value}-${month.slice(5)}`);
+                        }}
+                      >
+                        {years.map((y) => (
+                          <option key={y}>{y}</option>
+                        ))}
+                      </select>
+                      <button
+                        aria-label={view === 'year' ? '下一年' : '下个月'}
+                        disabled={view === 'year' ? year >= 9999 : month === '9999-12'}
+                        onClick={() => stepPeriod(1)}
+                      >
+                        ›
+                      </button>
+                    </div>
+                    <button
+                      className="outline"
+                      disabled={!loaded || busy}
+                      onClick={() => edit('group')}
+                    >
+                      ＋ 添加任务组
+                    </button>
                     <button
                       className="text-button"
-                      disabled={busy}
-                      aria-label={`编辑目标 ${g.title}`}
-                      onClick={() => edit('goal', g)}
+                      disabled={!loaded || busy}
+                      onClick={() => edit('action')}
                     >
-                      编辑
+                      添加行动
                     </button>
                   </div>
-                  <h3>{g.title}</h3>
-                  <p>{g.purpose || '为这个目标积累准备'}</p>
-                  {g.expectedMinutes > 0 && (
-                    <p className="time-estimate">预计投入 {g.expectedMinutes} 分钟</p>
-                  )}
-                  <Meter progress={g} />
-                  <details className="goal-links">
-                    <summary>
-                      关联行动与等待条件 <span>↗</span>
-                    </summary>
-                    <ul>
-                      {state.links
-                        .filter((l) => l.goalId === g.id)
-                        .map((l) => {
-                          const a = state.actions.find((a) => a.id === l.actionId);
-                          return (
-                            a && (
-                              <li key={a.id}>
-                                {a.done ? '✓' : '○'} {a.title}
-                                <small>{a.scheduledMonth}</small>
-                              </li>
-                            )
-                          );
-                        })}
-                    </ul>
-                    {state.conditions
-                      .filter((c) => c.goalId === g.id)
-                      .map((c) => (
+                  {view === 'year' ? (
+                    <div className="month-grid">
+                      {Array.from({ length: 12 }, (_, i) => {
+                        const m = `${year}-${String(i + 1).padStart(2, '0')}`;
+                        const items = inMonth(m);
+                        const separateActions = items.actions.filter(
+                          (a) =>
+                            !a.groupId || state.groups.find((g) => g.id === a.groupId)?.month !== m,
+                        );
+                        const count =
+                          items.goals.length +
+                          items.groups.length +
+                          items.conditions.length +
+                          separateActions.length;
+                        return (
+                          <button
+                            key={m}
+                            className={`month-tile ${m === thisMonth ? 'current' : ''}`}
+                            aria-label={`查看 ${m}`}
+                            onClick={() => {
+                              setMonth(m);
+                              setView('month');
+                            }}
+                          >
+                            <div className="month-top">
+                              <strong>
+                                {String(i + 1).padStart(2, '0')}
+                                <small>月</small>
+                              </strong>
+                              {m === thisMonth && <span>本月</span>}
+                            </div>
+                            <div className="month-events">
+                              {separateActions.slice(0, 2).map((a) => (
+                                <p key={`action-${a.id}`}>
+                                  <span className="event-dot task" />
+                                  {a.title}
+                                </p>
+                              ))}
+                              {items.goals.slice(0, 2).map((g) => (
+                                <p key={g.id}>
+                                  <span className="event-dot goal" />
+                                  {g.title}
+                                </p>
+                              ))}
+                              {items.groups.slice(0, 1).map((g) => (
+                                <p key={g.id}>
+                                  <span className="event-dot task" />
+                                  {g.title}
+                                </p>
+                              ))}
+                              {items.conditions.slice(0, 1).map((c) => (
+                                <p key={c.id}>
+                                  <span className="event-dot waiting" />
+                                  {c.title}
+                                </p>
+                              ))}
+                              {!count && <p className="muted">无</p>}
+                            </div>
+                            <footer>
+                              {items.actions.length} 项行动 <span>查看 →</span>
+                            </footer>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="month-detail">
+                      <div className="month-selector">
+                        <h3>
+                          {year} 年 {monthName(month)}
+                        </h3>
+                        <select
+                          aria-label="月份"
+                          value={month.slice(5)}
+                          onChange={(e) => setMonth(`${year}-${e.target.value}`)}
+                        >
+                          {Array.from({ length: 12 }, (_, i) => (
+                            <option key={i} value={String(i + 1).padStart(2, '0')}>
+                              {i + 1} 月
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {selected.goals.map((g) => (
+                        <div className="scheduled-goal" key={g.id}>
+                          <span className="event-dot goal" />
+                          <div>
+                            <strong>{g.title}</strong>
+                            <p>{g.purpose || '目标已安排在本月'}</p>
+                          </div>
+                          <button
+                            className="text-button"
+                            disabled={busy}
+                            onClick={() => edit('goal', g)}
+                          >
+                            编辑目标
+                          </button>
+                        </div>
+                      ))}
+                      {selected.groups.map((g) => (
+                        <details className="group-card" key={g.id} data-testid={`group-${g.id}`}>
+                          <summary>
+                            <div>
+                              <span className="badge">任务组</span>
+                              <strong>{g.title}</strong>
+                            </div>
+                            <span>
+                              {g.completed} / {g.total} 项 <span className="chevron">⌄</span>
+                            </span>
+                          </summary>
+                          <div className="group-body">
+                            <Meter progress={g} />
+                            <div className="group-tools">
+                              <button
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() => edit('group', g)}
+                              >
+                                编辑任务组
+                              </button>
+                              <button
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() => {
+                                  edit('action');
+                                  setDraft((d) => (d ? { ...d, groupId: g.id, month: '' } : d));
+                                }}
+                              >
+                                ＋ 为此组添加行动
+                              </button>
+                            </div>
+                            {state.actions
+                              .filter((a) => a.groupId === g.id)
+                              .map((a) => (
+                                <ActionRow key={a.id} action={a} />
+                              ))}
+                          </div>
+                        </details>
+                      ))}
+                      {selected.actions
+                        .filter(
+                          (a) =>
+                            !a.groupId ||
+                            state.groups.find((g) => g.id === a.groupId)?.month !== month,
+                        )
+                        .map((a) => (
+                          <ActionRow key={a.id} action={a} />
+                        ))}
+                      {selected.conditions.map((c) => (
                         <ConditionCard key={c.id} condition={c} />
                       ))}
-                    <button
-                      className="text-button"
-                      disabled={busy}
-                      onClick={() => {
-                        edit('condition');
-                        setDraft((d) => (d ? { ...d, goalId: g.id, month: g.month } : d));
-                      }}
-                    >
-                      ＋ 添加等待条件
-                    </button>
-                  </details>
-                </article>
-              ))}
-              <div className="gentle-note">
-                <span>↗</span>
-                <p>
-                  完成准备，是向前一步。
-                  <br />
-                  成绩与申请结果，留给事实确认。
-                </p>
+                      {!selected.goals.length &&
+                        !selected.groups.length &&
+                        !selected.actions.length &&
+                        !selected.conditions.length && <p className="empty-month">无</p>}
+                    </div>
+                  )}
+                  <p className="timeline-legend">
+                    <span>
+                      <i className="event-dot goal" />
+                      目标
+                    </span>
+                    <span>
+                      <i className="event-dot task" />
+                      任务组
+                    </span>
+                    <span>
+                      <i className="event-dot waiting" />
+                      等待条件
+                    </span>
+                  </p>
+                </section>
+                <aside className="goals-panel">
+                  <div className="section-heading">
+                    <div>
+                      <p className="eyebrow">THE BIGGER PICTURE</p>
+                      <h2>目标与准备</h2>
+                    </div>
+                    <span className="number-badge">{state.goals.length}</span>
+                  </div>
+                  <p className="panel-hint">包含未来目标，准备与结果分别记录。</p>
+                  {!state.goals.length && (
+                    <div className="empty-goals">
+                      <span>◎</span>
+                      <h3>先给努力一个方向</h3>
+                      <p>创建目标，再把具体行动关联进来。</p>
+                      <button
+                        className="outline"
+                        disabled={!loaded || busy}
+                        onClick={() => edit('goal')}
+                      >
+                        创建第一个目标
+                      </button>
+                    </div>
+                  )}
+                  {state.goals.map(renderGoal)}
+                  <div className="gentle-note">
+                    <span>↗</span>
+                    <p>
+                      完成准备，是向前一步。
+                      <br />
+                      成绩与申请结果，留给事实确认。
+                    </p>
+                  </div>
+                </aside>
               </div>
-            </aside>
-          </div>
+            </>
+          ) : section === 'goals' ? (
+            <GoalsView
+              state={state}
+              renderGoal={renderGoal}
+              busy={!loaded || busy}
+              onCreate={() => edit('goal')}
+            />
+          ) : (
+            <section>
+              <div className="section-heading">
+                <h2>
+                  图示 <span>Workflow</span>
+                </h2>
+              </div>
+              <Workflow state={state} />
+            </section>
+          )}
           <footer className="page-footer">
-            行程 / 每一步，都算数。<span>本机数据 · 手动记录</span>
+            My Path<span>本机数据 · 手动记录</span>
           </footer>
         </div>
       </main>

@@ -1,4 +1,17 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+async function createFromMenu(page: Page, kind: '目标' | '任务组' | '行动' | '等待条件') {
+  await page.getByRole('button', { name: '新建', exact: true }).click();
+  await page.getByRole('button', { name: kind, exact: true }).click();
+}
+
+async function sendCommand(request: APIRequestContext, op: string, data: object): Promise<number> {
+  const response = await request.post('/api/command', { data: { op, data } });
+  await expect(response).toBeOK();
+  const { id } = await response.json();
+  expect(typeof id).toBe('number');
+  return id;
+}
 
 test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', async ({ page }) => {
   const errors: string[] = [];
@@ -6,9 +19,14 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   await page.goto('/');
   await expect(page.getByRole('button', { name: '创建第一个目标' })).toBeEnabled();
   await expect(page.getByText('尚未设置行动')).toHaveCount(0);
+  const newButton = page.getByRole('button', { name: '新建', exact: true });
+  await newButton.click();
+  await expect(page.getByRole('button', { name: '等待条件', exact: true })).toBeDisabled();
+  await newButton.press('Escape');
+  await expect(newButton).toHaveAttribute('aria-expanded', 'false');
   const dialog = page.getByRole('dialog');
   async function goal(title: string, month: string) {
-    await page.getByRole('button', { name: '＋ 新建目标', exact: true }).click();
+    await createFromMenu(page, '目标');
     await dialog.getByLabel('名称', { exact: true }).fill(title);
     await dialog.getByLabel('安排月份').fill(month);
     await dialog.getByLabel('目标目的').fill('把当前行动连接到未来选择');
@@ -19,7 +37,7 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   await goal('课程准备', '2026-10');
   await goal('未来申请', '2027-01');
   await expect(page.getByTestId('goal-2')).toContainText('尚未设置行动');
-  await page.getByRole('button', { name: '＋ 添加任务组' }).click();
+  await createFromMenu(page, '任务组');
   await dialog.getByLabel('名称', { exact: true }).fill('挑战题');
   await dialog.getByLabel('安排月份').fill('2026-10');
   await dialog.getByLabel('具体行动数量').fill('30');
@@ -27,7 +45,7 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   await dialog.getByLabel('未来申请').check();
   await dialog.getByRole('button', { name: '保存任务组', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await page.getByRole('button', { name: '添加行动', exact: true }).click();
+  await createFromMenu(page, '行动');
   await dialog.getByLabel('名称', { exact: true }).fill('模拟考试');
   await dialog.getByLabel('安排月份').fill('2026-11');
   await dialog.getByLabel('课程准备').check();
@@ -108,11 +126,11 @@ test('mobile layout and error recovery', async ({ page }) => {
   await page.unroute('**/api/state');
   await page.getByRole('button', { name: '重新读取', exact: true }).click();
   await expect(page.getByRole('alert')).not.toBeVisible();
-  await expect(page.getByRole('button', { name: '＋ 新建目标' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '新建', exact: true })).toBeEnabled();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBeTruthy();
-  await page.getByRole('button', { name: '＋ 新建目标' }).click();
+  await createFromMenu(page, '目标');
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('名称', { exact: true }).fill('失败后可重试');
   await dialog.getByLabel('安排月份').fill('2026-10');
@@ -128,4 +146,147 @@ test('mobile layout and error recovery', async ({ page }) => {
   await expect(page.locator('.goal-card').filter({ hasText: '失败后可重试' })).toHaveCount(1);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: '../build/mvp-mobile.png', fullPage: true });
+  for (const name of ['目标与准备', '图示', '年度时间轴']) {
+    const entry = page.getByRole('button', { name, exact: true });
+    await entry.click();
+    await expect(entry).toHaveAttribute('aria-current', 'page');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  }
+});
+
+test('month navigation crosses years and preserves the selected month in the year picker', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Direction, Goals and Steps' })).toBeVisible();
+  await expect(page.getByText('MP', { exact: true })).toBeVisible();
+  await expect(page.locator('.brand')).toContainText('My Path');
+
+  const yearPicker = page.getByLabel('年份', { exact: true });
+  const year = Number(await yearPicker.inputValue());
+  await page.getByRole('button', { name: '下一年', exact: true }).click();
+  await expect(yearPicker).toHaveValue(String(year + 1));
+  await page.getByRole('button', { name: '下一年', exact: true }).click();
+  const december = page.getByRole('button', { name: `查看 ${year + 2}-12`, exact: true });
+  await expect(december.getByText('无', { exact: true })).toBeVisible();
+  await december.click();
+  const monthPicker = page.getByLabel('月份', { exact: true });
+  await expect(page.locator('.month-detail').getByText('无', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '下个月' }).click();
+  await expect(yearPicker).toHaveValue(String(year + 3));
+  await expect(monthPicker).toHaveValue('01');
+  await page.getByRole('button', { name: '上个月' }).click();
+  await expect(yearPicker).toHaveValue(String(year + 2));
+  await expect(monthPicker).toHaveValue('12');
+  await page.getByRole('button', { name: '上个月' }).click();
+  await expect(monthPicker).toHaveValue('11');
+  await yearPicker.selectOption(String(year));
+  await expect(monthPicker).toHaveValue('11');
+  await yearPicker.selectOption(String(year - 1));
+  await expect(monthPicker).toHaveValue('11');
+});
+
+test('goal filters and workflow reflect saved action links and preparation conditions', async ({
+  page,
+  request,
+}) => {
+  const save = (op: string, data: object) => sendCommand(request, op, data);
+  const prep = await save('goal.save', { title: '实验预备', month: '2041-03' });
+  const target = await save('goal.save', { title: '项目答辩', month: '2042-01' });
+  const emptyGoal = await save('goal.save', { title: '暑期计划', month: '2042-07' });
+  // The initial group action stays unlinked. Only the additional action should connect to prep.
+  const group = await save('group.save', {
+    title: '准备材料',
+    month: '2041-01',
+    count: 1,
+    goalIds: [],
+  });
+  const grouped = await save('action.save', {
+    title: '整理实验记录',
+    groupId: group,
+    goalIds: [prep],
+  });
+  const action = await save('action.save', {
+    title: '复核实验数据',
+    month: '2041-02',
+    goalIds: [prep],
+  });
+  await save('action.complete', { id: grouped, done: true });
+  await save('action.complete', { id: action, done: true });
+
+  await page.goto('/');
+  await createFromMenu(page, '等待条件');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('名称', { exact: true }).fill('导师确认');
+  await dialog.getByLabel('安排月份').fill('2041-12');
+  await dialog.getByLabel('用于目标').selectOption(String(target));
+  await dialog.getByLabel('关联当前准备').selectOption(String(prep));
+  await dialog.getByRole('button', { name: '保存等待条件' }).click();
+  await expect(dialog).not.toBeVisible();
+  const goTo = (name: string) => page.getByRole('button', { name, exact: true });
+  await goTo('目标与准备').click();
+  await expect(goTo('目标与准备')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByLabel('时间轴视图')).toHaveCount(0);
+  const prepCard = page.getByTestId(`goal-${prep}`);
+  const targetCard = page.getByTestId(`goal-${target}`);
+  const emptyCard = page.getByTestId(`goal-${emptyGoal}`);
+  await expect(prepCard).toBeVisible();
+  await expect(targetCard).toBeVisible();
+  await goTo('已完成').click();
+  await expect(prepCard).toBeVisible();
+  await expect(targetCard).toHaveCount(0);
+  await expect(emptyCard).toHaveCount(0);
+  await goTo('未完成').click();
+  await expect(prepCard).toHaveCount(0);
+  await expect(targetCard).toBeVisible();
+  await expect(emptyCard).toBeVisible();
+  await goTo('全部').click();
+  await page.getByLabel('目标年份').selectOption('2042');
+  await expect(prepCard).toHaveCount(0);
+  await expect(targetCard).toBeVisible();
+  await expect(emptyCard).toBeVisible();
+  // A condition-only goal moves to completed when its actual result is confirmed.
+  await targetCard.locator('summary').click();
+  await targetCard.getByRole('button', { name: '编辑条件 导师确认' }).click();
+  await dialog.getByLabel('实际条件状态').selectOption('met');
+  await dialog.getByRole('button', { name: '保存等待条件' }).click();
+  await expect(dialog).not.toBeVisible();
+  await goTo('已完成').click();
+  await expect(targetCard).toBeVisible();
+  await expect(prepCard).toHaveCount(0);
+  await expect(emptyCard).toHaveCount(0);
+  await page.getByLabel('目标年份').selectOption('all');
+  await expect(prepCard).toBeVisible();
+
+  await goTo('图示').click();
+  await expect(goTo('图示')).toHaveAttribute('aria-current', 'page');
+  const flow = page.getByRole('region', { name: '规划工作流' });
+  const prepNode = `goal-${prep}`;
+  const targetNode = `goal-${target}`;
+  const groupNode = `group-${group}-2041-01-${prep}`;
+  const actionNode = `action-${action}`;
+  const node = (key: string) => flow.locator(`[data-workflow-node="${key}"]`);
+  const edge = (from: string, to: string) =>
+    flow.locator(`[role="img"][data-from="${from}"][data-to="${to}"]`);
+  await expect(node(groupNode)).toContainText('准备材料');
+  await expect(edge(groupNode, prepNode)).toHaveCount(1);
+  await expect(edge(`group-${group}-2041-01-none`, prepNode)).toHaveCount(0);
+  await expect(edge(actionNode, prepNode)).toHaveCount(1);
+  await expect(edge(prepNode, targetNode)).toHaveAccessibleName(/导师确认/);
+  await expect(edge(actionNode, targetNode)).toHaveCount(0);
+  const horizontalPositions: number[] = [];
+  for (const key of [groupNode, actionNode, prepNode, targetNode]) {
+    horizontalPositions.push(await node(key).evaluate((el) => el.getBoundingClientRect().left));
+  }
+  expect([...horizontalPositions].sort((a, b) => a - b)).toEqual(horizontalPositions);
+  expect(new Set(horizontalPositions).size).toBe(horizontalPositions.length);
+  await node(groupNode).click();
+  const details = flow.getByRole('region', { name: '选中节点详情' });
+  await details.getByText('查看这 1 项行动').click();
+  await expect(details.getByText(/整理实验记录/)).toBeVisible();
+  await node(prepNode).click();
+  await expect(details).toContainText('导师确认');
+  await expect(details).toContainText('条件已满足');
 });

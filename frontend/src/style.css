@@ -81,7 +81,7 @@ button:hover:not(:disabled) {
   gap: 12px;
   font-size: 22px;
   font-weight: 650;
-  letter-spacing: 3px;
+  letter-spacing: -0.4px;
 }
 .brand small {
   display: block;
@@ -99,8 +99,9 @@ button:hover:not(:disabled) {
   border-radius: 12px 12px 12px 3px;
   display: grid;
   place-content: center;
-  font-size: 23px;
-  font-family: serif;
+  font-size: 19px;
+  font-family: Georgia, serif;
+  letter-spacing: -1.6px;
 }
 .rail-label {
   font-size: 10px;
@@ -108,8 +109,12 @@ button:hover:not(:disabled) {
   letter-spacing: 2px;
   margin: 62px 12px 15px;
 }
-.rail button,
-.nav-link {
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.rail-nav button {
   padding: 13px 15px;
   border: 0;
   border-radius: 8px;
@@ -117,19 +122,35 @@ button:hover:not(:disabled) {
   gap: 12px;
   font-size: 13px;
   align-items: center;
+  background: transparent;
+  color: #52695d;
+  text-align: left;
+  transition:
+    background 160ms,
+    color 160ms,
+    transform 120ms;
 }
-.nav-active {
+.rail-nav button[aria-current='page'] {
   background: #e0e9df;
   color: #285547;
   text-align: left;
   font-weight: 600;
 }
-.nav-link {
-  margin-top: 9px;
-  color: #718077;
+.rail-nav button:hover {
+  background: #e8eee5;
 }
-.nav-active span,
-.nav-link span {
+.rail-nav button:active {
+  transform: scale(0.96);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-nav button {
+    transition: none;
+  }
+  .rail-nav button:active {
+    transform: none;
+  }
+}
+.rail-nav span {
   font-size: 20px;
 }
 .rail-note {
@@ -204,11 +225,6 @@ h1 {
   font-weight: 600;
   line-height: 1.5;
 }
-.subtitle {
-  font-size: 12px;
-  color: #849086;
-  margin: 13px 0 0;
-}
 .primary {
   background: #245447;
   color: #fff;
@@ -218,6 +234,41 @@ h1 {
   font-size: 12px;
   white-space: nowrap;
   box-shadow: 0 3px 5px #274f3810;
+}
+.new-item {
+  position: relative;
+  flex-shrink: 0;
+}
+.new-options {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 172px;
+  padding: 5px;
+  border: 1px solid #d9e2d7;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px #203d3220;
+}
+.new-options button {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #395b4d;
+  text-align: left;
+}
+.new-options button:hover:not(:disabled),
+.new-options button:focus-visible {
+  background: #eef4e9;
+}
+.new-options small {
+  display: block;
+  padding: 3px 8px 7px;
+  font-size: 10px;
 }
 .outline {
   background: transparent;
@@ -615,9 +666,6 @@ progress::-moz-progress-bar {
   font-size: 9px;
   color: #9ba791;
 }
-.mobile-break {
-  display: none;
-}
 .error-banner {
   background: #fff1e9;
   color: #9a5435;
@@ -812,19 +860,7 @@ progress::-moz-progress-bar {
 .empty-month {
   text-align: center;
   padding: 55px 10px;
-  color: #91a783;
-}
-.empty-month > span {
-  font-size: 35px;
-  font-weight: 200;
-}
-.empty-month h3 {
-  font-size: 16px;
-  font-weight: 400;
-  color: #617d53;
-}
-.empty-month p {
-  font-size: 11px;
+  color: #657563;
 }
 dialog {
   padding: 0;
@@ -1015,15 +1051,18 @@ fieldset small {
     font-size: 6px;
   }
   .rail-label,
-  .rail-note,
-  .nav-link {
+  .rail-note {
     display: none;
   }
-  .rail .nav-active {
+  .rail-nav {
     margin-left: auto;
-    background: transparent;
+    flex-direction: row;
+    gap: 3px;
+  }
+  .rail-nav button {
     font-size: 11px;
-    padding: 8px;
+    padding: 9px;
+    gap: 4px;
   }
   main {
     margin: 0;
@@ -1048,6 +1087,18 @@ fieldset small {
   }
 }
 @media (max-width: 700px) {
+  .rail {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 14px 18px;
+  }
+  .rail-nav {
+    width: 100%;
+  }
+  .rail-nav button {
+    flex: 1;
+    justify-content: center;
+  }
   .workspace {
     grid-template-columns: 1fr;
   }
@@ -1070,21 +1121,9 @@ fieldset small {
   .intro h1 {
     font-size: 26px;
   }
-  .intro .eyebrow {
-    font-size: 7px;
-    letter-spacing: 1.7px;
-  }
   .intro .primary {
     padding: 9px 12px;
     font-size: 10px;
-    margin-top: 30px;
-  }
-  .subtitle {
-    font-size: 10px;
-    line-height: 1.8;
-  }
-  .mobile-break {
-    display: block;
   }
   .summary {
     padding: 17px 12px;
