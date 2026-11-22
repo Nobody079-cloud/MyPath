@@ -35,6 +35,7 @@ export function GoalsView({
     const conditionsMet = allConditionsMet.get(goal.id);
     const complete =
       goal.completed === goal.total &&
+      (goal.percent === null || goal.percent >= 100 - 1e-9) &&
       (goal.total > 0 || conditionsMet !== undefined) &&
       conditionsMet !== false;
     if ((filter === '已完成' && !complete) || (filter === '未完成' && complete)) continue;

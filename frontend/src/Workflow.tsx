@@ -4,28 +4,20 @@ import { WorkflowCanvas } from './WorkflowCanvas';
 import { buildDiagram, nodeLabels } from './workflowGraph';
 import './workflow.css';
 
-export function Workflow({ state }: { state: State }) {
-  const graph = useMemo(() => buildDiagram(state), [state]);
+export function Workflow({ state, groupId = null }: { state: State; groupId?: number | null }) {
+  const graph = useMemo(() => buildDiagram(state, groupId), [state, groupId]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = selectedKey === null ? undefined : graph.positions.get(selectedKey)?.node;
   const connections = selected
-    ? graph.edges.filter(
-        (edge) =>
-          (edge.from === selected.key || edge.to === selected.key) &&
-          !(selected.kind === 'group' && edge.kind === 'group'),
-      )
+    ? graph.edges.filter((edge) => edge.from === selected.key || edge.to === selected.key)
     : [];
   return (
-    <section className="workflow" aria-label="规划工作流">
-      <div className="workflow-key">
-        {graph.positions.size === 0 ? (
-          <span>还没有规划记录。创建目标、任务组、行动或等待条件后，即可在这里排列。</span>
-        ) : (
-          <>
-            <span>
-              <i className="group" />
-              组内行动
-            </span>
+    <section className="workflow" aria-label={groupId === null ? '规划工作流' : '组内关系图'}>
+      {graph.positions.size === 0 ? (
+        <p className="workflow-empty">{groupId === null ? '暂无规划' : '暂无成员'}</p>
+      ) : (
+        groupId === null && (
+          <div className="workflow-key">
             <span>
               <i />
               行动贡献
@@ -34,10 +26,21 @@ export function Workflow({ state }: { state: State }) {
               <i className="condition" />
               前置条件
             </span>
-          </>
-        )}
-      </div>
-      <WorkflowCanvas graph={graph} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} />
+          </div>
+        )
+      )}
+      <WorkflowCanvas
+        graph={graph}
+        selectedKey={selected?.key ?? null}
+        onSelect={setSelectedKey}
+        scopeKey={groupId === null ? 'overview' : `group-${groupId}`}
+        onOpenGroup={(id) => {
+          window.location.hash = `groups/${id}`;
+        }}
+        onGroupDetails={(id) => {
+          window.location.hash = `groups/${id}/details`;
+        }}
+      />
       {selected && (
         <section className="workflow-inspector" aria-label="选中节点详情">
           <h3>{selected.title}</h3>
@@ -52,18 +55,6 @@ export function Workflow({ state }: { state: State }) {
                 <li key={`${edge.from}/${edge.to}`}>{edge.label}</li>
               ))}
             </ul>
-          )}
-          {selected.kind === 'group' && selected.actions.length > 0 && (
-            <details>
-              <summary>查看这 {selected.actions.length} 项行动</summary>
-              <ul>
-                {selected.actions.map((a) => (
-                  <li key={a.id}>
-                    {a.scheduledMonth} · {a.done ? '已完成' : '待完成'} · {a.title}
-                  </li>
-                ))}
-              </ul>
-            </details>
           )}
         </section>
       )}

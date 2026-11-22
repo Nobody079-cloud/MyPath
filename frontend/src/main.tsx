@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { command, loadState } from './api';
 import type { Action, Condition, Draft, Goal, Group, Kind, Progress, State } from './types';
 import './style.css';
+import { planningRelations } from './planningRelations';
+import { GroupsView } from './GroupsView';
 import { GoalsView } from './GoalsView';
 import { Workflow } from './Workflow';
 import { NewItem, labels } from './NewItem';
@@ -10,10 +12,19 @@ import { ActionRow, localDate } from './ActionRow';
 const sections = [
   { id: 'timeline', title: '年度时间轴', icon: '▦' },
   { id: 'goals', title: '目标与准备', icon: '◎' },
+  { id: 'groups', title: '任务组', icon: '▤' },
   { id: 'workflow', title: '图示', icon: '⑂' },
 ] as const;
-function currentSection() {
-  return sections.find(({ id }) => window.location.hash === `#${id}`)?.id ?? 'timeline';
+function readRoute() {
+  const group = /^#groups(?:\/(\d+)(\/details)?)?$/.exec(window.location.hash);
+  if (group)
+    return {
+      section: 'groups' as const,
+      groupId: group[1] ? Number(group[1]) : null,
+      details: Boolean(group[2]),
+    };
+  const section = sections.find(({ id }) => window.location.hash === `#${id}`)?.id ?? 'timeline';
+  return { section, groupId: null, details: false };
 }
 const statuses = { waiting: '等待结果', met: '条件已满足', unmet: '条件未满足' };
 const empty: State = { goals: [], groups: [], actions: [], entries: [], links: [], conditions: [] };
@@ -56,14 +67,15 @@ function App() {
   }, [today]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [section, setSection] = useState(currentSection);
+  const [route, setRoute] = useState(readRoute);
+  const { section } = route;
   const [view, setView] = useState<'year' | 'month'>('year');
   const [month, setMonth] = useState(thisMonth);
   const [draft, setDraft] = useState<Draft | null>(null);
   const year = Number(month.slice(0, 4));
   useEffect(() => {
     const sync = () => {
-      setSection(currentSection());
+      setRoute(readRoute());
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', sync);
@@ -102,6 +114,8 @@ function App() {
       purpose: '',
       expectedMinutes: 0,
       count: 1,
+      parentId: null,
+      weightPercent: 100,
       targetAmount: null,
       unit: '',
       groupId: null,
@@ -148,7 +162,13 @@ function App() {
       d.kind === 'goal'
         ? { ...common, purpose: d.purpose, expectedMinutes: d.expectedMinutes }
         : d.kind === 'group'
-          ? { ...common, ...(!d.id ? { count: d.count, goalIds: d.goalIds } : {}) }
+          ? {
+              ...common,
+              parentId: d.parentId,
+              weightPercent: d.weightPercent,
+              goalIds: d.goalIds,
+              ...(!d.id ? { count: d.count } : {}),
+            }
           : d.kind === 'action'
             ? {
                 ...common,
@@ -167,8 +187,7 @@ function App() {
     await mutate(`${d.kind}.save`, data, true);
   }
   const goalName = (id: number) => state.goals.find((g) => g.id === id)?.title ?? '未知目标';
-  const linked = (id: number) =>
-    state.links.filter((l) => l.actionId === id).map((l) => goalName(l.goalId));
+  const { actionGoals } = React.useMemo(() => planningRelations(state), [state]);
   const allItems = [
     ...state.goals,
     ...state.groups,
@@ -206,7 +225,7 @@ function App() {
         key={action.id}
         action={action}
         focus={focus}
-        goals={linked(action.id)}
+        goals={Array.from(actionGoals.get(action.id) ?? [], goalName)}
         todayEntries={todayEntries.get(action.id) ?? []}
         busy={busy}
         onComplete={(done) => mutate('action.complete', { id: action.id, done })}
@@ -266,19 +285,22 @@ function App() {
             关联行动与等待条件 <span>↗</span>
           </summary>
           <ul>
-            {state.links
-              .filter((l) => l.goalId === g.id)
-              .map((l) => {
-                const a = state.actions.find((a) => a.id === l.actionId);
-                return (
-                  a && (
-                    <li key={a.id}>
-                      {a.done ? '✓' : '○'} {a.title}
-                      <small>{a.scheduledMonth}</small>
-                    </li>
-                  )
-                );
-              })}
+            {state.groups
+              .filter((group) => group.goalIds.includes(g.id))
+              .map((group) => (
+                <li key={`group-${group.id}`}>
+                  <a href={`#groups/${group.id}/details`}>{group.title}</a>
+                  <small>设定占比 {group.weightPercent}%</small>
+                </li>
+              ))}
+            {state.actions
+              .filter((a) => actionGoals.get(a.id)?.has(g.id))
+              .map((a) => (
+                <li key={a.id}>
+                  {a.done ? '✓' : '○'} {a.title}
+                  <small>{a.scheduledMonth}</small>
+                </li>
+              ))}
           </ul>
           {state.conditions
             .filter((c) => c.goalId === g.id)
@@ -675,6 +697,28 @@ function App() {
                 </aside>
               </div>
             </>
+          ) : section === 'groups' ? (
+            <GroupsView
+              state={state}
+              groupId={route.groupId}
+              details={route.details}
+              busy={!loaded || busy}
+              renderAction={renderAction}
+              onEdit={(g) => edit('group', g)}
+              onCreate={(kind, parent) => {
+                edit(kind);
+                if (parent)
+                  setDraft(
+                    (d) =>
+                      d && {
+                        ...d,
+                        month: kind === 'action' ? '' : parent.month,
+                        groupId: kind === 'action' ? parent.id : null,
+                        parentId: kind === 'group' ? parent.id : null,
+                      },
+                  );
+              }}
+            />
           ) : section === 'goals' ? (
             <GoalsView
               state={state}
@@ -728,6 +772,22 @@ function Editor({
   }, []);
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setD((current) => ({ ...current, [key]: value }));
+  const blockedParents = new Set<number>();
+  if (d.kind === 'group' && d.id) {
+    const children = new Map<number, number[]>();
+    for (const group of state.groups) {
+      if (group.parentId === null) continue;
+      const siblings = children.get(group.parentId) ?? [];
+      siblings.push(group.id);
+      children.set(group.parentId, siblings);
+    }
+    const pending = [d.id];
+    for (let i = 0; i < pending.length; i++) {
+      const id = pending[i];
+      blockedParents.add(id);
+      pending.push(...(children.get(id) ?? []));
+    }
+  }
   return (
     <dialog
       ref={ref}
@@ -817,19 +877,57 @@ function Editor({
               </label>
             </>
           )}
+          {d.kind === 'group' && (
+            <>
+              <label>
+                上级任务组
+                <select
+                  value={d.parentId ?? ''}
+                  onChange={(e) =>
+                    update('parentId', e.target.value ? Number(e.target.value) : null)
+                  }
+                >
+                  <option value="">无（顶层任务组）</option>
+                  {state.groups
+                    .filter((g) => !blockedParents.has(g.id))
+                    .map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                目标占比（%）
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  max="100"
+                  step="any"
+                  defaultValue={d.weightPercent}
+                  onChange={(e) => {
+                    const value = e.currentTarget.valueAsNumber;
+                    e.currentTarget.setCustomValidity(value === 0 ? '占比须大于 0%。' : '');
+                    update('weightPercent', value);
+                  }}
+                />
+              </label>
+            </>
+          )}
           {d.kind === 'group' && !d.id && (
             <label>
               具体行动数量
               <input
                 type="number"
-                min={1}
+                min={0}
                 max={500}
                 step={1}
                 required
                 value={d.count}
                 onChange={(e) => update('count', Number(e.target.value))}
               />
-              <small>自动创建编号行动，每项等额计入关联目标。</small>
+              <small>填 0 可创建空组。</small>
             </label>
           )}
           {d.kind === 'action' && (
@@ -890,7 +988,7 @@ function Editor({
               </label>
             </>
           )}
-          {(d.kind === 'action' || (d.kind === 'group' && !d.id)) && (
+          {(d.kind === 'action' || d.kind === 'group') && (
             <div className="field">
               <span>关联目标（可多选）</span>
               <div className="goal-options">

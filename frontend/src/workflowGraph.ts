@@ -1,4 +1,5 @@
-import type { Action, Condition, State } from './types';
+import { planningRelations } from './planningRelations';
+import type { Condition, State } from './types';
 
 export const cardWidth = 180;
 export const cardHeight = 96;
@@ -22,7 +23,7 @@ export type DiagramNode = {
   title: string;
   status: string;
 } & (
-  | { kind: 'group'; actions: Action[] }
+  | { kind: 'group'; id: number }
   | { kind: 'condition'; result: string }
   | { kind: 'goal' | 'preparation' | 'action' }
 );
@@ -43,18 +44,28 @@ export interface WorkflowGraph {
   height: number;
 }
 
-export function buildDiagram(state: State): WorkflowGraph {
+export function buildDiagram(state: State, groupId: number | null = null): WorkflowGraph {
   const nodes = new Map<string, DiagramNode>();
   const edges: Connection[] = [];
-  const children = new Map<number, Action[]>();
-  const contributors = new Set(state.links.map((link) => link.actionId));
-  const preparations = new Set(state.conditions.map((c) => c.preparationGoalId));
-  for (const a of state.actions) {
-    if (a.groupId !== null) {
-      const members = children.get(a.groupId);
-      if (members) members.push(a);
-      else children.set(a.groupId, [a]);
+  const { scopes, actionGoals } = planningRelations(state);
+  const groupContributions = new Map<number, Map<number, number>>();
+  for (const scope of scopes.values()) {
+    let counts = groupContributions.get(scope.rootId);
+    if (!counts) {
+      counts = new Map();
+      groupContributions.set(scope.rootId, counts);
     }
+    // Show explicit group associations even when no action contributes yet.
+    for (const goalId of scope.goals) counts.set(goalId, 0);
+  }
+  for (const a of state.actions) {
+    const scope = a.groupId === null ? undefined : scopes.get(a.groupId);
+    const goals = actionGoals.get(a.id) ?? new Set<number>();
+    if (groupId === null && scope) {
+      const counts = groupContributions.get(scope.rootId);
+      if (counts) for (const goalId of goals) counts.set(goalId, (counts.get(goalId) ?? 0) + 1);
+    }
+    if (a.groupId !== groupId) continue;
     const key = `action-${a.id}`;
     const progress =
       a.targetAmount === null
@@ -67,20 +78,24 @@ export function buildDiagram(state: State): WorkflowGraph {
       kind: 'action',
       title: a.title,
       month: a.scheduledMonth,
-      status: contributors.has(a.id) ? progress : `${progress} · 未关联目标`,
+      status: goals.size ? progress : `${progress} · 未关联目标`,
     });
   }
   for (const group of state.groups) {
+    if (group.parentId !== groupId) continue;
     const key = `group-${group.id}`;
     nodes.set(key, {
       key,
+      id: group.id,
       kind: 'group',
       title: group.title,
       month: group.month,
-      actions: children.get(group.id) ?? [],
       status: group.total ? `已完成 ${group.completed}/${group.total} 项行动` : '尚无行动',
     });
   }
+  if (groupId !== null) return arrange(nodes, edges);
+
+  const preparations = new Set(state.conditions.map((c) => c.preparationGoalId));
   for (const goal of state.goals) {
     const key = `goal-${goal.id}`;
     nodes.set(key, {
@@ -115,11 +130,18 @@ export function buildDiagram(state: State): WorkflowGraph {
         label: `${source.title} → ${target.title} · ${description}`,
       });
   }
-  for (const a of state.actions) {
-    if (a.groupId !== null) connect(`group-${a.groupId}`, `action-${a.id}`, 'group', '组内行动');
+  for (const [id, goals] of actionGoals) {
+    if (!nodes.has(`action-${id}`)) continue;
+    for (const goalId of goals) connect(`action-${id}`, `goal-${goalId}`, 'action', '计入目标进度');
   }
-  for (const link of state.links) {
-    connect(`action-${link.actionId}`, `goal-${link.goalId}`, 'action', '计入目标进度');
+  for (const [group, goals] of groupContributions) {
+    for (const [goal, count] of goals)
+      connect(
+        `group-${group}`,
+        `goal-${goal}`,
+        'action',
+        count ? `组内 ${count} 项行动计入目标进度` : '已关联目标 · 尚无贡献行动',
+      );
   }
   for (const c of state.conditions) {
     const key = `condition-${c.id}`;

@@ -85,6 +85,7 @@
   position: relative;
 }
 .workflow-lines {
+  overflow: visible;
   pointer-events: none;
   position: absolute;
   inset: 0;
@@ -240,7 +241,7 @@
   background: #fff;
 }
 .workflow-grip-bar {
-  justify-content: space-between;
+  justify-content: flex-end;
   padding-right: 0;
   border-top: 1px solid #d8e1d5;
   background: #f6f8f3;
@@ -261,4 +262,58 @@
 }
 .workflow-controls button:disabled {
   cursor: default;
+}
+.workflow-detail-button {
+  position: absolute;
+  width: 44px;
+  height: 24px;
+  background: transparent;
+  border: 0;
+  color: #3b6054;
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.workflow-node.group .workflow-status {
+  max-width: calc(100% - 36px);
+}
+.workflow-node .workflow-type {
+  padding-right: 20px;
+}
+.workflow-node-menu {
+  position: absolute;
+  z-index: 1;
+}
+.workflow-menu-toggle {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #5a7262;
+  font-size: 18px;
+  line-height: 1;
+}
+.workflow-node-menu[data-open='true'] {
+  z-index: 3;
+}
+.workflow-node-options {
+  position: absolute;
+  right: 2px;
+  top: 100%;
+  display: grid;
+  min-width: 76px;
+  padding: 3px;
+  background: #fff;
+  border: 1px solid #c6d2c3;
+  border-radius: 6px;
+  box-shadow: 0 3px 12px #2c49311f;
+}
+.workflow-node-options button {
+  border: 0;
+  border-radius: 3px;
+  background: #fff;
+  color: #294f39;
+  padding: 5px 10px;
+  text-align: left;
 }

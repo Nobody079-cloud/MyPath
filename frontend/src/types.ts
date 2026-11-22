@@ -14,6 +14,9 @@ export interface Group extends Progress {
   id: number;
   title: string;
   month: string;
+  parentId: number | null;
+  weightPercent: number;
+  goalIds: number[];
 }
 export interface Action {
   id: number;
@@ -58,6 +61,8 @@ export interface Draft {
   purpose: string;
   expectedMinutes: number;
   count: number;
+  parentId: number | null;
+  weightPercent: number;
   targetAmount: number | null;
   unit: string;
   groupId: number | null;

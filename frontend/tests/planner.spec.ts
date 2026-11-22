@@ -2,7 +2,10 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 
 async function createFromMenu(page: Page, kind: '目标' | '任务组' | '行动' | '等待条件') {
   await page.getByRole('button', { name: '新建', exact: true }).click();
-  await page.getByRole('button', { name: kind, exact: true }).click();
+  await page
+    .getByRole('group', { name: '新建类型' })
+    .getByRole('button', { name: kind, exact: true })
+    .click();
 }
 
 async function sendCommand(request: APIRequestContext, op: string, data: object): Promise<number> {
@@ -83,7 +86,7 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   await first.getByRole('checkbox').check();
   await expect(group).toContainText('1 / 30');
   await expect(page.getByTestId('goal-1')).toContainText('1 / 31');
-  await expect(page.getByTestId('goal-1')).toContainText('3.23%');
+  await expect(page.getByTestId('goal-1')).toContainText('3.33%');
   await expect(page.getByTestId('goal-2')).toContainText('1 / 30');
   await first.getByRole('checkbox').uncheck();
   await expect(page.getByTestId('goal-1')).toContainText('0 / 31');
@@ -304,13 +307,13 @@ test('goal filters and workflow reflect saved action links and preparation condi
   const edge = (from: string, to: string) =>
     flow.locator(`[role="img"][data-from="${from}"][data-to="${to}"]`);
   await expect(node(groupNode)).toContainText('准备材料');
-  await expect(node(groupedNode)).toContainText('整理实验记录');
+  await expect(node(groupedNode)).toHaveCount(0);
   await expect(node(`action-${isolated}`)).toContainText('独立阅读');
   await expect(node(`goal-${emptyGoal}`)).toContainText('暑期计划');
-  await expect(edge(groupNode, groupedNode)).toHaveCount(1);
-  await expect(flow.locator(`[role="img"][data-from="${groupNode}"]`)).toHaveCount(2);
-  await expect(edge(groupedNode, prepNode)).toHaveCount(1);
-  await expect(edge(groupNode, prepNode)).toHaveCount(0);
+  await expect(edge(groupNode, groupedNode)).toHaveCount(0);
+  await expect(flow.locator(`[role="img"][data-from="${groupNode}"]`)).toHaveCount(1);
+  await expect(edge(groupedNode, prepNode)).toHaveCount(0);
+  await expect(edge(groupNode, prepNode)).toHaveAccessibleName(/组内 1 项行动计入目标进度/);
   await expect(edge(actionNode, prepNode)).toHaveCount(1);
   const condition = flow
     .locator('[data-workflow-node^="condition-"]')
@@ -330,13 +333,77 @@ test('goal filters and workflow reflect saved action links and preparation condi
   }
   expect([...horizontalPositions].sort((a, b) => a - b)).toEqual(horizontalPositions);
   expect(new Set(horizontalPositions).size).toBe(horizontalPositions.length);
-  await node(groupNode).click();
-  const details = flow.getByRole('region', { name: '选中节点详情' });
-  await details.getByText('查看这 2 项行动').click();
-  await expect(details.getByText(/整理实验记录/)).toBeVisible();
   await condition.click();
+  const details = flow.getByRole('region', { name: '选中节点详情' });
   await expect(details).toContainText('导师确认');
   await expect(details).toContainText('条件已满足');
+});
+
+test('overview folds 15 nested actions into one group and distinguishes click and double-click', async ({
+  page,
+  request,
+}) => {
+  const month = '2046-05';
+  const firstGoal = await sendCommand(request, 'goal.save', { title: '研究准备', month });
+  const childGoal = await sendCommand(request, 'goal.save', { title: '子组汇报', month });
+  const groupId = await sendCommand(request, 'group.save', {
+    title: '十五项研究计划',
+    month,
+    count: 14,
+    weightPercent: 100,
+    goalIds: [firstGoal],
+  });
+  const childId = await sendCommand(request, 'group.save', {
+    title: '论文核查',
+    parentId: groupId,
+    month: '2046-06',
+    count: 1,
+    goalIds: [firstGoal, childGoal],
+  });
+  const empty = await sendCommand(request, 'group.save', {
+    title: '等待分配行动',
+    month,
+    count: 0,
+    weightPercent: 10,
+    goalIds: [childGoal],
+  });
+  await page.goto('/#workflow');
+  const graph = page.getByRole('region', { name: '规划工作流' });
+  const group = graph.locator(`[data-workflow-node="group-${groupId}"]`);
+  const childSelector = `[data-workflow-node="group-${childId}"]`;
+  await expect(group).toHaveCount(1);
+  await expect(graph.locator(childSelector)).toHaveCount(0);
+  await expect(
+    graph.locator('[data-workflow-node^="action-"]').filter({ hasText: /十五项研究计划|论文核查/ }),
+  ).toHaveCount(0);
+  const contribution = (goalId: number) =>
+    graph.locator(`[data-from="group-${groupId}"][data-to="goal-${goalId}"]`);
+  await expect(contribution(firstGoal)).toHaveAccessibleName(/组内 15 项行动计入目标进度/);
+  await expect(contribution(childGoal)).toHaveAccessibleName(/组内 1 项行动计入目标进度/);
+  await expect(
+    graph.locator(`[data-from="group-${empty}"][data-to="goal-${childGoal}"]`),
+  ).toHaveAccessibleName(/已关联目标/);
+  const beforeDrag = await canvasPosition(group);
+  const box = await visibleBox(group);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 28, { steps: 4 });
+  await page.mouse.up();
+  expect((await canvasPosition(group)).y).toBeGreaterThan(beforeDrag.y);
+  await expect(page).toHaveURL(/#workflow$/);
+  await group.click();
+  await expect(page).toHaveURL(new RegExp(`#groups/${groupId}$`));
+  const inner = page.getByRole('region', { name: '组内关系图' });
+  await expect(inner.locator('[data-workflow-node^="action-"]')).toHaveCount(14);
+  await expect(inner.locator(childSelector)).toHaveCount(1);
+  await inner.locator(childSelector).click();
+  await expect(page).toHaveURL(new RegExp(`#groups/${childId}$`));
+  await expect(inner.locator('[data-workflow-node^="action-"]')).toHaveCount(1);
+  await page.goto('/#workflow');
+  await group.dblclick();
+  await expect(page).toHaveURL(new RegExp(`#groups/${groupId}/details$`));
 });
 
 test('move a card across months, follow its edge, resize, reload and reset the canvas', async ({
@@ -355,7 +422,7 @@ test('move a card across months, follow its edge, resize, reload and reset the c
   const target = graph.locator(`[data-workflow-node="goal-${goal}"]`);
   const path = graph.locator(`[data-from="action-${action}"][data-to="goal-${goal}"] path`);
   const frame = graph.locator('.workflow-frame');
-  const reset = graph.getByRole('button', { name: '恢复自动布局' });
+  const reset = graph.getByRole('button', { name: '恢复', exact: true });
   await expect(card).toContainText('1900-01');
   const origin = await canvasPosition(card);
   const february = await canvasPosition(target);
