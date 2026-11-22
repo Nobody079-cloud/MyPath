@@ -159,11 +159,7 @@ button:hover:not(:disabled) {
   color: #6f8375;
   font-size: 11px;
 }
-.rail-note p {
-  font-size: 10px;
-  letter-spacing: 1px;
-  color: #92a095;
-}
+
 .dot {
   display: inline-block;
   background: #699e77;
@@ -289,7 +285,7 @@ h1 {
 }
 .summary {
   display: grid;
-  grid-template-columns: 1fr 1.1fr 1fr 1.25fr;
+  grid-template-columns: repeat(3, 1fr);
   background: #fff;
   border: 1px solid #e5e9e1;
   border-radius: 10px;
@@ -302,6 +298,9 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+.summary > div:last-child {
+  border: 0;
 }
 .summary span {
   font-size: 10px;
@@ -319,20 +318,7 @@ h1 {
   font-weight: 400;
   margin-left: 9px;
 }
-.summary > p {
-  font-size: 11px;
-  color: #92a08f;
-  line-height: 1.9;
-  margin: auto 0 auto 10px;
-  position: relative;
-}
-.summary > p span {
-  position: absolute;
-  right: 0;
-  top: 0;
-  font-size: 23px;
-  color: #a3b49d;
-}
+
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 310px;
@@ -521,11 +507,7 @@ h2 > span {
   place-items: center;
   color: #7b9272;
 }
-.panel-hint {
-  font-size: 10px;
-  color: #94a08d;
-  margin: -7px 0 20px;
-}
+
 .goal-card {
   padding: 19px;
   background: #fff;
@@ -624,20 +606,7 @@ progress::-moz-progress-bar {
   font-size: 9px;
   margin-left: 14px;
 }
-.gentle-note {
-  display: flex;
-  gap: 15px;
-  padding: 24px 12px;
-  color: #93a387;
-}
-.gentle-note > span {
-  font-size: 24px;
-}
-.gentle-note p {
-  font-size: 10px;
-  line-height: 2;
-  margin: 0;
-}
+
 .empty-goals {
   padding: 40px 20px;
   text-align: center;
@@ -648,15 +617,7 @@ progress::-moz-progress-bar {
   font-size: 32px;
   color: #a5ba95;
 }
-.empty-goals h3 {
-  font-size: 14px;
-  font-weight: 500;
-}
-.empty-goals p {
-  font-size: 10px;
-  color: #96a28f;
-  margin-bottom: 20px;
-}
+
 .page-footer {
   display: flex;
   justify-content: space-between;
@@ -1015,9 +976,7 @@ fieldset small {
     padding: 20px;
     grid-template-columns: repeat(3, 1fr);
   }
-  .summary > p {
-    display: none;
-  }
+
   .summary > div:last-of-type {
     border: 0;
   }

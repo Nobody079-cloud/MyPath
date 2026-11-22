@@ -20,6 +20,15 @@ def unique(pairs):
 
 
 class ValidationTests(unittest.TestCase):
+    def test_interface_copy(self):
+        sources = '\n'.join(p.read_text() for p in (ROOT / 'frontend/src').glob('*.tsx'))
+        for copy in ['每一步行动，都有去处', '完成准备，是向前一步', '成绩与申请结果，留给事实确认',
+                     '包含未来目标，准备与结果分别记录', '本月还没有安排行动', '给这一步一个清晰的名字']:
+            self.assertNotIn(copy, sources)
+        rules = ROOT / 'AGENTS.md'
+        if rules.exists():
+            self.assertIn('界面文案', rules.read_text())
+
     def test_json_and_lockfile(self):
         paths = list((ROOT / 'frontend').glob('*.json'))
         for path in paths:

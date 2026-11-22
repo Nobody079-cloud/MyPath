@@ -256,7 +256,7 @@ function App() {
           </button>
         </div>
         <h3>{g.title}</h3>
-        <p>{g.purpose || '为这个目标积累准备'}</p>
+        {g.purpose && <p>{g.purpose}</p>}
         {g.expectedMinutes > 0 && (
           <p className="time-estimate">预计投入 {g.expectedMinutes} 分钟</p>
         )}
@@ -333,7 +333,7 @@ function App() {
           ))}
         </nav>
         <div className="rail-note">
-          <span className="dot" /> 本机保存<p>每一步行动，都有去处。</p>
+          <span className="dot" /> 本机保存
         </div>
       </aside>
       <main>
@@ -390,11 +390,6 @@ function App() {
                   {currentActions
                     .filter((action) => !action.done)
                     .map((action) => renderAction(action, true))}
-                  {currentActions.length === completed.length && (
-                    <p className="focus-empty">
-                      {completed.length ? '本月行动已全部完成。' : '本月还没有安排行动。'}
-                    </p>
-                  )}
                   {completed.length > 0 && (
                     <details className="focus-completed">
                       <summary>已完成（{completed.length}）</summary>
@@ -428,17 +423,11 @@ function App() {
                     <small>项</small>
                   </strong>
                 </div>
-                <p>
-                  行动进度记录准备程度
-                  <br />
-                  实际结果由你另行确认 <span>↗</span>
-                </p>
               </section>
               <div className="workspace">
                 <section className="timeline">
                   <div className="section-heading">
                     <div>
-                      <p className="eyebrow">YOUR ROAD AHEAD</p>
                       <h2>
                         时间轴 <span>Timeline</span>
                       </h2>
@@ -583,7 +572,7 @@ function App() {
                           <span className="event-dot goal" />
                           <div>
                             <strong>{g.title}</strong>
-                            <p>{g.purpose || '目标已安排在本月'}</p>
+                            {g.purpose && <p>{g.purpose}</p>}
                           </div>
                           <button
                             className="text-button"
@@ -666,17 +655,13 @@ function App() {
                 <aside className="goals-panel">
                   <div className="section-heading">
                     <div>
-                      <p className="eyebrow">THE BIGGER PICTURE</p>
                       <h2>目标与准备</h2>
                     </div>
                     <span className="number-badge">{state.goals.length}</span>
                   </div>
-                  <p className="panel-hint">包含未来目标，准备与结果分别记录。</p>
                   {!state.goals.length && (
                     <div className="empty-goals">
                       <span>◎</span>
-                      <h3>先给努力一个方向</h3>
-                      <p>创建目标，再把具体行动关联进来。</p>
                       <button
                         className="outline"
                         disabled={!loaded || busy}
@@ -687,14 +672,6 @@ function App() {
                     </div>
                   )}
                   {state.goals.map(renderGoal)}
-                  <div className="gentle-note">
-                    <span>↗</span>
-                    <p>
-                      完成准备，是向前一步。
-                      <br />
-                      成绩与申请结果，留给事实确认。
-                    </p>
-                  </div>
                 </aside>
               </div>
             </>
@@ -715,9 +692,6 @@ function App() {
               <Workflow state={state} />
             </section>
           )}
-          <footer className="page-footer">
-            My Path<span>本机数据 · 手动记录</span>
-          </footer>
         </div>
       </main>
       {draft && (
@@ -776,7 +750,6 @@ function Editor({
       >
         <div className="dialog-heading">
           <div>
-            <p className="eyebrow">PLAN WITH INTENTION</p>
             <h2 id="editor-title">
               {d.id ? '编辑' : '新建'}
               {labels[d.kind]}
@@ -806,7 +779,6 @@ function Editor({
               maxLength={d.kind === 'group' ? 160 : 170}
               value={d.title}
               onChange={(e) => update('title', e.target.value)}
-              placeholder={d.kind === 'group' ? '例如：30 道挑战题' : '给这一步一个清晰的名字'}
             />
           </label>
           <label>
@@ -829,7 +801,6 @@ function Editor({
                   maxLength={1300}
                   value={d.purpose}
                   onChange={(e) => update('purpose', e.target.value)}
-                  placeholder="为什么想完成这个目标？"
                 />
               </label>
               <label>
@@ -943,7 +914,7 @@ function Editor({
                     </label>
                   ))
                 ) : (
-                  <p>尚无目标。可以先保存，之后编辑行动添加关联。</p>
+                  <p>暂无目标</p>
                 )}
               </div>
             </div>
@@ -1002,7 +973,6 @@ function Editor({
                   maxLength={1300}
                   value={d.result}
                   onChange={(e) => update('result', e.target.value)}
-                  placeholder="尚未公布可留空；公布后手动记录"
                 />
               </label>
               <p className="field-note">完成关联行动不会自动改变这里的状态。</p>

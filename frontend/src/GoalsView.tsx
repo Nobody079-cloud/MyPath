@@ -72,9 +72,6 @@ export function GoalsView({
           </select>
         </label>
       </div>
-      <p className="goal-completion-rule">
-        已完成的目标须有行动或等待条件，且每项行动都已完成、每个等待条件都已满足。
-      </p>
       {[...groups].map(([groupYear, entries]) => (
         <section key={groupYear} aria-labelledby={`goal-year-${groupYear}`} className="goal-year">
           <h3 id={`goal-year-${groupYear}`}>{groupYear} 年</h3>
