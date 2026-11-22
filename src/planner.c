@@ -47,6 +47,8 @@ int planner_open(Planner *p, const char *path) {
         return 0;
     int version = sqlite3_step(s) == SQLITE_ROW ? sqlite3_column_int(s, 0) : -1;
     sqlite3_finalize(s);
+    if (version == 2)
+        return exec_sql(p, "PRAGMA foreign_keys=ON");
     if (version != 0 && version != 1)
         return fail(p, 500, "数据库版本不受支持，请使用匹配的程序");
     return exec_sql(
@@ -71,7 +73,22 @@ int planner_open(Planner *p, const char *path) {
         "result TEXT NOT NULL DEFAULT '',preparation_goal_id INTEGER REFERENCES goals(id));"
         "CREATE INDEX IF NOT EXISTS links_goal ON links(goal_id);"
         "CREATE INDEX IF NOT EXISTS actions_group ON actions(group_id);"
-        "PRAGMA user_version=1; COMMIT;");
+        "CREATE TABLE IF NOT EXISTS action_targets("
+        "action_id INTEGER PRIMARY KEY REFERENCES actions(id),"
+        "target_amount INTEGER NOT NULL CHECK(target_amount>0),unit TEXT NOT NULL DEFAULT '');"
+        "CREATE TABLE IF NOT EXISTS progress_entries("
+        "id INTEGER PRIMARY KEY,action_id INTEGER NOT NULL REFERENCES action_targets(action_id),"
+        "date TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),request_key TEXT,"
+        "UNIQUE(action_id,request_key));"
+        "CREATE VIEW IF NOT EXISTS action_progress AS "
+        "SELECT a.id,a.title,a.month,a.group_id,t.target_amount,COALESCE(t.unit,'') AS unit,"
+        "COALESCE(e.total_amount,0) AS total_amount,"
+        "CASE WHEN t.action_id IS NULL THEN a.done ELSE "
+        "COALESCE(e.total_amount,0)>=t.target_amount "
+        "END AS done FROM actions a LEFT JOIN action_targets t ON t.action_id=a.id "
+        "LEFT JOIN (SELECT action_id,SUM(amount) AS total_amount FROM progress_entries "
+        "GROUP BY action_id) e ON e.action_id=a.id;"
+        "PRAGMA user_version=2; COMMIT;");
 }
 void planner_close(Planner *p) {
     if (p->db)
@@ -178,10 +195,114 @@ static int set_links(Planner *p, int id, const cJSON *ids) {
     }
     return 1;
 }
+static int save_target(Planner *p, int action_id, const cJSON *o) {
+    const cJSON *target = item(o, "targetAmount");
+    if (!target && !item(o, "unit"))
+        return 1;
+    const char *unit = string_field(p, o, "unit", 64, 0);
+    if (!unit)
+        return 0;
+    sqlite3_stmt *s;
+    if (cJSON_IsNull(target)) {
+        if (*unit)
+            return fail(p, 400, "普通行动不需要计量单位");
+        // The foreign key preserves existing entries when a client changes the action type.
+        s = prepare(p, "DELETE FROM action_targets WHERE action_id=?");
+    } else if (!target) {
+        s = prepare(p, "UPDATE action_targets SET unit=?2 WHERE action_id=?1");
+    } else {
+        if (!whole(target, 1, INT_MAX))
+            return fail(p, 400, "累计目标值须为正整数");
+        s = prepare(p, "INSERT INTO action_targets(action_id,unit,target_amount) VALUES(?1,"
+                       "COALESCE(?2,''),?3) ON CONFLICT(action_id) DO UPDATE SET "
+                       "unit=COALESCE(?2,unit),target_amount=excluded.target_amount");
+    }
+    if (!s)
+        return 0;
+    sqlite3_bind_int(s, 1, action_id);
+    if (!cJSON_IsNull(target))
+        bind_string(s, 2, item(o, "unit") ? unit : NULL);
+    if (cJSON_IsNumber(target))
+        sqlite3_bind_int(s, 3, target->valueint);
+    if (!finish(p, s))
+        return 0;
+    if (!target && !sqlite3_changes(p->db))
+        return fail(p, 400, "设置单位需要先填写累计目标");
+    return 1;
+}
+static int valid_date(const char *date) {
+    if (strlen(date) != 10 || date[7] != '-' || !isdigit((unsigned char)date[8]) ||
+        !isdigit((unsigned char)date[9]))
+        return 0;
+    char month[8];
+    memcpy(month, date, 7);
+    month[7] = '\0';
+    if (!valid_month(month))
+        return 0;
+    int y = atoi(date), m = atoi(date + 5), d = atoi(date + 8);
+    const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int leap_day = m == 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    return d >= 1 && d <= days[m - 1] + leap_day;
+}
+static int log_progress(Planner *p, const cJSON *o, int id, int *saved_id) {
+    const cJSON *action = item(o, "actionId"), *amount = item(o, "amount");
+    if (!whole(action, 1, INT_MAX) || !whole(amount, 1, INT_MAX))
+        return fail(p, 400, "进度记录须提供行动 ID 和正整数增量");
+    const char *date = string_field(p, o, "date", 10, 1);
+    if (!date || !valid_date(date))
+        return fail(p, 400, "记录日期须为有效日期 YYYY-MM-DD");
+    if (!exists(p, "actions", action->valueint))
+        return 0;
+    const char *key = NULL;
+    if (item(o, "requestKey")) {
+        key = string_field(p, o, "requestKey", 128, 1);
+        if (!key || id)
+            return fail(p, 400, "请求标识仅适用于新增记录，须为非空短文本");
+        sqlite3_stmt *prior = prepare(p, "SELECT id,amount=?3 AND date=?4 FROM progress_entries "
+                                         "WHERE action_id=?1 AND request_key=?2");
+        if (!prior)
+            return 0;
+        sqlite3_bind_int(prior, 1, action->valueint);
+        bind_string(prior, 2, key);
+        sqlite3_bind_int(prior, 3, amount->valueint);
+        bind_string(prior, 4, date);
+        int rc = sqlite3_step(prior);
+        if (rc == SQLITE_ROW) {
+            *saved_id = sqlite3_column_int(prior, 0);
+            int matches = sqlite3_column_int(prior, 1);
+            sqlite3_finalize(prior);
+            return matches || fail(p, 409, "这笔记录已保存，日期或增量不同，请刷新后修改原记录");
+        }
+        sqlite3_finalize(prior);
+        if (rc != SQLITE_DONE)
+            return sql_error(p);
+    }
+    sqlite3_stmt *s =
+        prepare(p, id ? "UPDATE progress_entries SET date=?2,amount=?3 WHERE action_id=?1 AND id=?4"
+                      : "INSERT INTO progress_entries(action_id,date,amount,request_key) "
+                        "VALUES(?1,?2,?3,?4)");
+    if (!s)
+        return 0;
+    sqlite3_bind_int(s, 1, action->valueint);
+    bind_string(s, 2, date);
+    sqlite3_bind_int(s, 3, amount->valueint);
+    if (id)
+        sqlite3_bind_int(s, 4, id);
+    else
+        bind_string(s, 4, key);
+    if (!finish(p, s))
+        return 0;
+    if (!sqlite3_changes(p->db))
+        return fail(p, 404, "该行动下没有这条进度记录");
+    *saved_id = id ? id : (int)sqlite3_last_insert_rowid(p->db);
+    return 1;
+}
 static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
     int id = 0, group = 0, goal = 0, prep = 0;
     if (!optional_id(p, o, "id", &id))
         return 0;
+    if (!strcmp(op, "action.log"))
+        return log_progress(p, o, id, saved_id);
     int is_goal = strcmp(op, "goal.save") == 0;
     int is_group = strcmp(op, "group.save") == 0;
     int is_action = strcmp(op, "action.save") == 0;
@@ -198,13 +319,15 @@ static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
     if (is_complete) {
         if (!id || !cJSON_IsBool(item(o, "done")))
             return fail(p, 400, "完成操作需要 id 和布尔值 done");
-        sqlite3_stmt *s = prepare(p, "UPDATE actions SET done=? WHERE id=?");
+        sqlite3_stmt *s = prepare(p, "UPDATE actions SET done=? WHERE id=? AND NOT EXISTS "
+                                     "(SELECT 1 FROM action_targets WHERE action_id=actions.id)");
         if (!s)
             return 0;
         sqlite3_bind_int(s, 1, cJSON_IsTrue(item(o, "done")));
         sqlite3_bind_int(s, 2, id);
         *saved_id = id;
-        return finish(p, s);
+        return finish(p, s) &&
+               (sqlite3_changes(p->db) || fail(p, 400, "累计行动根据记录自动判断是否达标"));
     }
     const char *title = string_field(p, o, "title", is_group ? 480 : 512, 1);
     if (!title)
@@ -297,7 +420,7 @@ static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
         id = (int)sqlite3_last_insert_rowid(p->db);
     *saved_id = id;
     if (is_action)
-        return set_links(p, id, ids);
+        return save_target(p, id, o) && set_links(p, id, ids);
     if (is_group && item(o, "count")) {
         int count = item(o, "count")->valueint;
         for (int i = 1; i <= count; i++) {
@@ -316,8 +439,10 @@ static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
 }
 static int fields_valid(const cJSON *o, const char *op) {
     const char *allowed = strcmp(op, "goal.save") == 0 ? "|id|title|purpose|month|expectedMinutes|"
-                          : strcmp(op, "group.save") == 0      ? "|id|title|month|count|goalIds|"
-                          : strcmp(op, "action.save") == 0     ? "|id|title|month|groupId|goalIds|"
+                          : strcmp(op, "group.save") == 0 ? "|id|title|month|count|goalIds|"
+                          : strcmp(op, "action.save") == 0
+                              ? "|id|title|month|groupId|goalIds|targetAmount|unit|"
+                          : strcmp(op, "action.log") == 0 ? "|id|actionId|date|amount|requestKey|"
                           : strcmp(op, "action.complete") == 0 ? "|id|done|"
                           : strcmp(op, "condition.save") == 0
                               ? "|id|title|month|goalId|preparationGoalId|status|result|"
@@ -410,23 +535,24 @@ cJSON *planner_snapshot(Planner *p) {
     p->status = 200;
     if (!exec_sql(p, "BEGIN"))
         return NULL;
-    const char *keys[] = {"goals", "groups", "actions", "links", "conditions"};
+    const char *keys[] = {"goals", "groups", "actions", "links", "conditions", "entries"};
     const char *queries[] = {
         "SELECT g.id,g.title,g.purpose,g.month,g.expected_minutes AS expectedMinutes,COUNT(a.id) "
         "AS total,"
         "COALESCE(SUM(a.done),0) AS completed FROM goals g LEFT JOIN links l ON l.goal_id=g.id "
-        "LEFT JOIN actions a ON a.id=l.action_id GROUP BY g.id ORDER BY g.month,g.id",
+        "LEFT JOIN action_progress a ON a.id=l.action_id GROUP BY g.id ORDER BY g.month,g.id",
         "SELECT g.*,COUNT(a.id) AS total,COALESCE(SUM(a.done),0) AS completed FROM groups g "
-        "LEFT JOIN actions a ON a.group_id=g.id GROUP BY g.id ORDER BY g.month,g.id",
+        "LEFT JOIN action_progress a ON a.group_id=g.id GROUP BY g.id ORDER BY g.month,g.id",
         "SELECT a.id,a.title,a.month,a.group_id AS groupId,a.done,COALESCE(a.month,g.month) AS "
-        "scheduledMonth "
-        "FROM actions a LEFT JOIN groups g ON g.id=a.group_id ORDER BY a.id",
+        "scheduledMonth,a.target_amount AS targetAmount,a.unit,a.total_amount AS totalAmount "
+        "FROM action_progress a LEFT JOIN groups g ON g.id=a.group_id ORDER BY a.id",
         "SELECT action_id AS actionId,goal_id AS goalId FROM links ORDER BY action_id,goal_id",
         "SELECT id,title,month,goal_id AS goalId,status,result,preparation_goal_id AS "
         "preparationGoalId "
-        "FROM conditions ORDER BY month,id"};
+        "FROM conditions ORDER BY month,id",
+        "SELECT id,action_id AS actionId,date,amount FROM progress_entries ORDER BY date,id"};
     cJSON *root = cJSON_CreateObject();
-    for (int i = 0; i < 5; i++) {
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         cJSON *rows = query_rows(p, queries[i]);
         if (!rows) {
             cJSON_Delete(root);

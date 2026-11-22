@@ -3,6 +3,7 @@ import concurrent.futures
 import json
 import pathlib
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -125,6 +126,85 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/command', {}, headers={'Content-Type': 'application/json', 'Origin': 'https://example.com'})[0], 403)
         self.assertEqual(self.request('GET', '/api/state', headers={'Host': 'evil.example'})[0], 403)
         self.assertEqual(self.request('GET', '/api/state')[1], before)
+
+    def test_03_accumulated_progress(self):
+        goals = [self.cmd('goal.save', {'title': title, 'month': '2026-11'})['id']
+                 for title in ['运动', '环保']]
+        form = {'title': 'Walk for Green', 'month': '2026-11', 'goalIds': goals}
+        walk = self.cmd('action.save', {**form, 'targetAmount': 40, 'unit': '分'})['id']
+        plain = self.cmd('action.save', {**form, 'title': '模拟考试'})['id']
+
+        def state():
+            result = self.request('GET', '/api/state')[1]
+            action = next(a for a in result['actions'] if a['id'] == walk)
+            linked = [g['completed'] for g in result['goals'] if g['id'] in goals]
+            entries = [e for e in result['entries'] if e['actionId'] == walk]
+            return action, linked, entries
+
+        def log(date, amount, **fields):
+            return self.cmd('action.log', {'actionId': walk, 'date': date, 'amount': amount,
+                                           **fields})['id']
+
+        self.cmd('action.complete', {'id': walk, 'done': True}, 400)
+        self.cmd('action.log', {'actionId': plain, 'date': '2026-11-22', 'amount': 1}, 400)
+        for date, amount in [('2026-02-29', 2), ('2026-11-31', 2), ('2026-11-22', 0),
+                             ('2026-11-22', -1), ('2026-11-22', 1.5)]:
+            self.cmd('action.log', {'actionId': walk, 'date': date, 'amount': amount}, 400)
+        log('2026-11-21', 12)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            duplicates = list(pool.map(lambda _: log('2026-11-22', 2, requestKey='once'), range(3)))
+        self.assertEqual(len(set(duplicates)), 1)
+        self.cmd('action.log', {'actionId': walk, 'date': '2026-11-22', 'amount': 3,
+                                'requestKey': 'once'}, 409)
+        log('2026-11-22', 6)
+        # Editing through an older client must preserve the new tracking fields.
+        self.cmd('action.save', {**form, 'id': walk, 'title': '步行'})
+        action, linked, entries = state()
+        self.assertEqual((action['totalAmount'], action['targetAmount'], action['unit'],
+                          action['done'], linked), (20, 40, '分', False, [0, 0]))
+        self.assertEqual(sum(e['amount'] for e in entries if e['date'] == '2026-11-22'), 8)
+        last = log('2026-11-22', 20)
+        self.assertEqual(state()[1], [1, 1])
+        log('2026-11-22', 30, id=last)
+        self.assertEqual(state()[0]['totalAmount'], 50)
+        self.assertEqual(state()[1], [1, 1])
+        log('2026-11-22', 10, id=last)
+        self.assertEqual(state()[1], [0, 0])
+        self.cmd('action.log', {'id': last, 'actionId': plain, 'date': '2026-11-22', 'amount': 1}, 404)
+        self.cmd('action.save', {**form, 'id': walk, 'targetAmount': None, 'unit': ''}, 400)
+        self.cmd('action.save', {**form, 'id': walk, 'targetAmount': 30})
+        before = state()
+        self.assertEqual(before[1], [1, 1])
+        self.stop()
+        self.start()
+        self.assertEqual(state(), before)
+
+    def test_04_existing_version_one_database(self):
+        path = pathlib.Path(self.temp.name) / 'legacy.sqlite'
+        with sqlite3.connect(path) as db:
+            db.executescript("""
+                CREATE TABLE goals(id INTEGER PRIMARY KEY,title TEXT,purpose TEXT,month TEXT,
+                                   expected_minutes INTEGER);
+                CREATE TABLE actions(id INTEGER PRIMARY KEY,title TEXT,month TEXT,group_id INTEGER,
+                                     done INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE links(action_id INTEGER NOT NULL,goal_id INTEGER NOT NULL,
+                                   PRIMARY KEY(action_id,goal_id));
+                INSERT INTO goals VALUES(42,'旧目标','','2026-10',0);
+                INSERT INTO actions VALUES(17,'旧行动','2026-10',NULL,1);
+                INSERT INTO links VALUES(17,42);
+                PRAGMA user_version=1;
+            """)
+        cli = [str(ROOT / 'build/planner'), str(path), 'state']
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            snapshots = list(pool.map(lambda _: json.loads(subprocess.check_output(cli)), range(3)))
+        for snapshot in snapshots:
+            self.assertEqual(snapshot['goals'][0]['completed'], 1)
+            self.assertEqual(snapshot['entries'], [])
+            self.assertEqual(snapshot['links'], [{'actionId': 17, 'goalId': 42}])
+            self.assertIsNone(snapshot['actions'][0]['targetAmount'])
+            self.assertIs(snapshot['actions'][0]['done'], True)
+        with sqlite3.connect(path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (2,))
 
 
 if __name__ == '__main__':

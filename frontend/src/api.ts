@@ -8,7 +8,9 @@ async function request(path: string, init?: RequestInit) {
 export async function loadState(): Promise<State> {
   const body = await request('/api/state');
   if (
-    !['goals', 'groups', 'actions', 'links', 'conditions'].every((key) => Array.isArray(body[key]))
+    !['goals', 'groups', 'actions', 'links', 'conditions', 'entries'].every((key) =>
+      Array.isArray(body[key]),
+    )
   )
     throw new Error('数据格式异常');
   return body as State;

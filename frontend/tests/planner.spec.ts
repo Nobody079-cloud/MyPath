@@ -290,3 +290,108 @@ test('goal filters and workflow reflect saved action links and preparation condi
   await expect(details).toContainText('导师确认');
   await expect(details).toContainText('条件已满足');
 });
+
+test.describe('homepage actions', () => {
+  test.use({ timezoneId: 'Asia/Hong_Kong' });
+
+  test('check an inherited monthly action and record daily progress across local midnight', async ({
+    page,
+    request,
+  }) => {
+    const month = '2034-04';
+    const save = (op: string, data: object) => sendCommand(request, op, data);
+    const prep = await save('goal.save', { title: '四月校园计划', month });
+    const second = await save('goal.save', { title: '校园运动目标', month });
+    const group = await save('group.save', { title: '校园任务', month, count: 1, goalIds: [prep] });
+    const regular = await save('action.save', {
+      title: '完成四月测验',
+      groupId: group,
+      goalIds: [prep],
+    });
+    const next = await save('action.save', { title: '下月测验', month: '2034-05', goalIds: [] });
+    // 23:50 on April 11 in Hong Kong, ten minutes before the day's counter resets.
+    await page.clock.setFixedTime(new Date('2034-04-11T15:50:00Z'));
+    await page.goto('/');
+    const focus = page.getByRole('region', { name: '本月行动' });
+    const ordinary = focus.getByTestId(`focus-action-${regular}`);
+    const firstGoal = page.getByTestId(`goal-${prep}`);
+    const secondGoal = page.getByTestId(`goal-${second}`);
+    await expect(ordinary.getByRole('checkbox')).toBeVisible();
+    await expect(focus.getByTestId(`focus-action-${next}`)).toHaveCount(0);
+    await ordinary.getByRole('checkbox').check();
+    await expect(firstGoal).toContainText('1 / 2');
+
+    await focus.getByRole('button', { name: '添加本月行动' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('安排月份')).toHaveValue(month);
+    await dialog.getByLabel('名称', { exact: true }).fill('Walk for Green');
+    await dialog.getByLabel('记录方式').selectOption('cumulative');
+    await dialog.getByLabel('累计目标').fill('40');
+    await dialog.getByLabel('单位').fill('分');
+    await dialog.getByLabel('四月校园计划').check();
+    await dialog.getByLabel('校园运动目标').check();
+    await dialog.getByRole('button', { name: '保存行动', exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+
+    const walk = focus
+      .locator('[data-testid^="focus-action-"]')
+      .filter({ hasText: 'Walk for Green' });
+    const add = async (amount: number) => {
+      await walk.getByRole('button', { name: '记进度', exact: true }).click();
+      await walk.getByLabel('本次新增量').fill(String(amount));
+      await walk.getByRole('button', { name: '保存记录', exact: true }).click();
+    };
+    await add(12);
+    await expect(walk).toContainText('今日 +12 分');
+    await expect(walk).toContainText('累计 12/40 分');
+
+    // 00:05 on April 12, but the UTC date is still April 11.
+    await page.clock.setFixedTime(new Date('2034-04-11T16:05:00Z'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(walk).toContainText('今日 +0 分');
+    await expect(walk).toContainText('累计 12/40 分');
+    // Simulate a lost response after the real server has already stored the entry.
+    await page.route(
+      '**/api/command',
+      async (route) => {
+        await expect(await route.fetch()).toBeOK();
+        await route.abort('connectionreset');
+      },
+      { times: 1 },
+    );
+    await add(2);
+    await expect(walk.getByRole('alert')).toBeVisible();
+    await expect(walk.getByLabel('本次新增量')).toHaveValue('2');
+    await walk.getByRole('button', { name: '保存记录', exact: true }).click();
+    await expect(walk).toContainText('今日 +2 分');
+    await add(6);
+    await expect(walk).toContainText('今日 +8 分');
+    await expect(walk).toContainText('累计 20/40 分');
+    await expect(firstGoal).toContainText('1 / 3');
+    await expect(secondGoal).toContainText('0 / 1');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+
+    await add(21);
+    await expect(firstGoal).toContainText('2 / 3');
+    await expect(secondGoal).toContainText('1 / 1');
+    await page.reload();
+    await focus.locator('summary').filter({ hasText: '已完成' }).click();
+    await expect(ordinary.getByRole('checkbox')).toBeChecked();
+    await expect(walk).toContainText('累计 41/40 分');
+    await expect(walk).toContainText('今日 +29 分');
+    await walk.locator('summary').filter({ hasText: '今日记录' }).click();
+    const records = walk.getByRole('listitem');
+    await expect(records).toHaveCount(3);
+    await records.filter({ hasText: '+21 分' }).getByRole('button', { name: '修改' }).click();
+    await walk.getByLabel('本次新增量').fill('1');
+    await walk.getByRole('button', { name: '保存记录', exact: true }).click();
+    await expect(secondGoal).toContainText('0 / 1');
+    await expect(firstGoal).toContainText('1 / 3');
+    await expect(walk.getByRole('button', { name: '记进度', exact: true })).toBeVisible();
+    await expect(walk).toContainText('今日 +9 分');
+    await expect(walk).toContainText('累计 21/40 分');
+  });
+});

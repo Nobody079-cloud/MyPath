@@ -1211,3 +1211,190 @@ fieldset small {
     gap: 10px;
   }
 }
+
+.month-focus {
+  margin: 0 0 18px;
+  background: #fff;
+  border: 1px solid #cfddcf;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.focus-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 24px;
+  background: #edf3e9;
+  border-bottom: 1px solid #dce6d8;
+}
+.focus-heading h2 {
+  margin: 0;
+  font-size: 21px;
+}
+.focus-heading p {
+  margin: 0 0 3px;
+  color: #58715e;
+  font-size: 12px;
+}
+.focus-heading .outline,
+.record-button {
+  background: #fff;
+  color: #245447;
+  font-size: 12px;
+  border-color: #b8caba;
+}
+.month-focus .action-row,
+.focus-empty,
+.focus-completed {
+  margin: 0 24px;
+}
+.focus-empty,
+.focus-completed > summary {
+  padding: 14px 0;
+  color: #526a57;
+  font-size: 13px;
+}
+.focus-completed > summary {
+  cursor: pointer;
+  border-top: 1px solid #e5eae2;
+}
+.focus-completed .action-row {
+  margin: 0;
+}
+.month-focus .action-row {
+  padding: 15px 0;
+}
+.month-focus .action-check,
+.tracked-title {
+  font-size: 15px;
+  font-weight: 550;
+}
+.tracked-title {
+  overflow-wrap: anywhere;
+}
+.month-focus .action-check input {
+  width: 17px;
+  height: 17px;
+}
+.month-focus .action-meta {
+  color: #586e60;
+  font-size: 12px;
+  padding-left: 26px;
+}
+.tracked .action-meta {
+  padding-left: 0;
+}
+.month-focus .action-meta:empty {
+  display: none;
+}
+.action-progress {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+.entry-stats {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 3px 14px;
+  width: fit-content;
+  color: #49634d;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.entry-stats strong {
+  color: #285542;
+}
+.entry-stats progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 4px;
+}
+.entry-form,
+.entry-history {
+  flex-basis: 100%;
+}
+.entry-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.entry-form label {
+  font-size: 12px;
+  color: #49634d;
+}
+.entry-form input {
+  display: block;
+  margin-top: 4px;
+  width: 92px;
+  border: 1px solid #a9bcac;
+  border-radius: 5px;
+  background: #fff;
+  padding: 7px 9px;
+}
+.entry-form .primary {
+  padding: 8px 12px;
+}
+.entry-form small {
+  flex-basis: 100%;
+  color: #963b36;
+}
+.entry-history {
+  color: #56705d;
+  font-size: 12px;
+}
+.entry-history summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.entry-history ul {
+  list-style: none;
+  padding: 0;
+  margin: 5px 0 0;
+}
+.entry-history li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.month-tile.empty {
+  min-height: 68px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: center;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #f9faf7;
+}
+.month-tile.empty.current {
+  background: #f5f9ef;
+}
+.month-tile.empty .month-events {
+  min-height: 0;
+  margin: 0;
+}
+.month-tile.empty .muted {
+  margin: 0;
+  font-size: 11px;
+  color: #6c7e6f;
+}
+.month-tile.empty footer {
+  display: none;
+}
+@media (max-width: 700px) {
+  .focus-heading {
+    padding: 12px 14px;
+  }
+  .month-focus .action-row,
+  .focus-empty,
+  .focus-completed {
+    margin-inline: 14px;
+  }
+  .focus-completed .action-row {
+    margin-inline: 0;
+  }
+}

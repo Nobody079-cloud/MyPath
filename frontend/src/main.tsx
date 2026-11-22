@@ -6,10 +6,7 @@ import './style.css';
 import { GoalsView } from './GoalsView';
 import { Workflow } from './Workflow';
 import { NewItem, labels } from './NewItem';
-
-const today = new Date();
-const thisYear = today.getFullYear();
-const thisMonth = `${thisYear}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+import { ActionRow, localDate } from './ActionRow';
 const sections = [
   { id: 'timeline', title: '年度时间轴', icon: '▦' },
   { id: 'goals', title: '目标与准备', icon: '◎' },
@@ -19,7 +16,7 @@ function currentSection() {
   return sections.find(({ id }) => window.location.hash === `#${id}`)?.id ?? 'timeline';
 }
 const statuses = { waiting: '等待结果', met: '条件已满足', unmet: '条件未满足' };
-const empty: State = { goals: [], groups: [], actions: [], links: [], conditions: [] };
+const empty: State = { goals: [], groups: [], actions: [], entries: [], links: [], conditions: [] };
 const monthName = (month: string) => `${Number(month.slice(5))} 月`;
 function Meter({ progress }: { progress: Progress }) {
   const percent = progress.percent;
@@ -38,7 +35,25 @@ function Meter({ progress }: { progress: Progress }) {
 function App() {
   const [state, setState] = useState<State>(empty);
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [pending, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);
+  const busy = pending || stale;
+  const [today, setToday] = useState(localDate);
+  const thisMonth = today.slice(0, 7);
+  const thisYear = Number(today.slice(0, 4));
+  useEffect(() => {
+    const sync = () => setToday(localDate());
+    const nextDay = new Date();
+    nextDay.setHours(24, 0, 0, 0);
+    const timer = window.setTimeout(sync, nextDay.getTime() - Date.now());
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [today]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [section, setSection] = useState(currentSection);
@@ -63,6 +78,7 @@ function App() {
     const next = await loadState();
     setState(next);
     setLoaded(true);
+    setStale(false);
   }
   useEffect(() => {
     refresh().catch((e) => setError(String(e.message || e)));
@@ -86,6 +102,8 @@ function App() {
       purpose: '',
       expectedMinutes: 0,
       count: 1,
+      targetAmount: null,
+      unit: '',
       groupId: null,
       goalIds: [],
       goalId: state.goals[0]?.id ?? null,
@@ -111,12 +129,15 @@ function App() {
       try {
         await refresh();
       } catch {
+        setStale(true);
         setError('修改已保存，但读取最新数据失败。请点击刷新。');
       }
+      return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : '请求失败';
       if (close) throw new Error(`${message}。若网络中断，请刷新核对后再试。`);
       setError(message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -129,7 +150,13 @@ function App() {
         : d.kind === 'group'
           ? { ...common, ...(!d.id ? { count: d.count, goalIds: d.goalIds } : {}) }
           : d.kind === 'action'
-            ? { ...common, groupId: d.groupId, goalIds: d.goalIds }
+            ? {
+                ...common,
+                groupId: d.groupId,
+                goalIds: d.goalIds,
+                targetAmount: d.targetAmount,
+                unit: d.unit.trim(),
+              }
             : {
                 ...common,
                 goalId: d.goalId,
@@ -164,36 +191,31 @@ function App() {
     actions: state.actions.filter((a) => a.scheduledMonth === m),
   });
   const selected = inMonth(month);
-  function ActionRow({ action }: { action: Action }) {
+  const currentActions = state.actions.filter((action) => action.scheduledMonth === thisMonth);
+  const completed = currentActions.filter((action) => action.done);
+  const todayEntries = new Map<Action['id'], State['entries']>();
+  for (const entry of state.entries) {
+    if (entry.date !== today) continue;
+    const rows = todayEntries.get(entry.actionId);
+    if (rows) rows.push(entry);
+    else todayEntries.set(entry.actionId, [entry]);
+  }
+  function renderAction(action: Action, focus = false) {
     return (
-      <div
-        className={`action-row ${action.done ? 'done' : ''}`}
-        data-testid={`action-${action.id}`}
-      >
-        <label className="action-check">
-          <input
-            type="checkbox"
-            checked={action.done}
-            disabled={busy}
-            onChange={(e) =>
-              void mutate('action.complete', { id: action.id, done: e.target.checked })
-            }
-          />
-          <span>{action.title}</span>
-        </label>
-        <div className="action-meta">
-          <span>{action.scheduledMonth}</span>
-          <span>{linked(action.id).join(' · ') || '尚未关联目标'}</span>
-        </div>
-        <button
-          className="text-button"
-          aria-label={`编辑行动 ${action.title}`}
-          disabled={busy}
-          onClick={() => edit('action', action)}
-        >
-          编辑
-        </button>
-      </div>
+      <ActionRow
+        key={action.id}
+        action={action}
+        focus={focus}
+        goals={linked(action.id)}
+        todayEntries={todayEntries.get(action.id) ?? []}
+        busy={busy}
+        onComplete={(done) => mutate('action.complete', { id: action.id, done })}
+        onEdit={() => edit('action', action)}
+        onLog={(data) => {
+          setToday(localDate());
+          return mutate('action.log', data);
+        }}
+      />
     );
   }
   function ConditionCard({ condition: c }: { condition: Condition }) {
@@ -321,9 +343,9 @@ function App() {
           </span>
           <div>
             <span className="save-status" role="status">
-              {busy ? '正在保存…' : notice || (loaded ? '数据已读取' : '正在读取…')}
+              {pending ? '正在处理…' : notice || (loaded ? '数据已读取' : '正在读取…')}
             </span>
-            <button className="text-button" onClick={() => void reload()} disabled={busy}>
+            <button className="text-button" onClick={() => void reload()} disabled={pending}>
               刷新
             </button>
           </div>
@@ -338,13 +360,49 @@ function App() {
           {error && (
             <div className="error-banner" role="alert">
               {error}
-              <button onClick={() => void reload()} disabled={busy}>
+              <button onClick={() => void reload()} disabled={pending}>
                 重新读取
               </button>
             </div>
           )}
           {section === 'timeline' ? (
             <>
+              {view === 'year' && loaded && (
+                <section className="month-focus" aria-labelledby="focus-heading">
+                  <header className="focus-heading">
+                    <div>
+                      <p>
+                        {thisYear} 年 {monthName(thisMonth)}
+                      </p>
+                      <h2 id="focus-heading">本月行动</h2>
+                    </div>
+                    <button
+                      className="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        edit('action');
+                        setDraft((d) => d && { ...d, month: thisMonth });
+                      }}
+                    >
+                      添加本月行动
+                    </button>
+                  </header>
+                  {currentActions
+                    .filter((action) => !action.done)
+                    .map((action) => renderAction(action, true))}
+                  {currentActions.length === completed.length && (
+                    <p className="focus-empty">
+                      {completed.length ? '本月行动已全部完成。' : '本月还没有安排行动。'}
+                    </p>
+                  )}
+                  {completed.length > 0 && (
+                    <details className="focus-completed">
+                      <summary>已完成（{completed.length}）</summary>
+                      {completed.map((action) => renderAction(action, true))}
+                    </details>
+                  )}
+                </section>
+              )}
               <section className="summary" aria-label="规划概览">
                 <div>
                   <span>正在规划的目标</span>
@@ -454,7 +512,7 @@ function App() {
                         return (
                           <button
                             key={m}
-                            className={`month-tile ${m === thisMonth ? 'current' : ''}`}
+                            className={`month-tile${m === thisMonth ? ' current' : ''}${count ? '' : ' empty'}`}
                             aria-label={`查看 ${m}`}
                             onClick={() => {
                               setMonth(m);
@@ -570,9 +628,7 @@ function App() {
                             </div>
                             {state.actions
                               .filter((a) => a.groupId === g.id)
-                              .map((a) => (
-                                <ActionRow key={a.id} action={a} />
-                              ))}
+                              .map((a) => renderAction(a))}
                           </div>
                         </details>
                       ))}
@@ -582,9 +638,7 @@ function App() {
                             !a.groupId ||
                             state.groups.find((g) => g.id === a.groupId)?.month !== month,
                         )
-                        .map((a) => (
-                          <ActionRow key={a.id} action={a} />
-                        ))}
+                        .map((a) => renderAction(a))}
                       {selected.conditions.map((c) => (
                         <ConditionCard key={c.id} condition={c} />
                       ))}
@@ -808,20 +862,62 @@ function Editor({
             </label>
           )}
           {d.kind === 'action' && (
-            <label>
-              所属任务组
-              <select
-                value={d.groupId ?? ''}
-                onChange={(e) => update('groupId', e.target.value ? Number(e.target.value) : null)}
-              >
-                <option value="">独立行动</option>
-                {state.groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <>
+              <label>
+                记录方式
+                <select
+                  value={d.targetAmount === null ? 'check' : 'cumulative'}
+                  disabled={state.entries.some((entry) => entry.actionId === d.id)}
+                  onChange={(e) =>
+                    setD({ ...d, targetAmount: e.target.value === 'check' ? null : 1, unit: '' })
+                  }
+                >
+                  <option value="check">普通行动 · 勾选完成</option>
+                  <option value="cumulative">累计行动 · 记录增量</option>
+                </select>
+              </label>
+              {d.targetAmount !== null && (
+                <>
+                  <label>
+                    累计目标
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={2147483647}
+                      step={1}
+                      value={d.targetAmount || ''}
+                      onChange={(e) => update('targetAmount', Number(e.target.value))}
+                    />
+                  </label>
+                  <label>
+                    单位
+                    <input
+                      maxLength={16}
+                      value={d.unit}
+                      placeholder="例如：分、页、公里"
+                      onChange={(e) => update('unit', e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+              <label>
+                所属任务组
+                <select
+                  value={d.groupId ?? ''}
+                  onChange={(e) =>
+                    update('groupId', e.target.value ? Number(e.target.value) : null)
+                  }
+                >
+                  <option value="">独立行动</option>
+                  {state.groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
           )}
           {(d.kind === 'action' || (d.kind === 'group' && !d.id)) && (
             <div className="field">

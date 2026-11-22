@@ -14,7 +14,7 @@ typedef struct {
 int planner_open(Planner *planner, const char *path);
 void planner_close(Planner *planner);
 cJSON *planner_snapshot(Planner *planner);
-/* op: goal.save, group.save, action.save, action.complete, condition.save.
+/* op: goal.save, group.save, action.save, action.complete, action.log, condition.save.
  * Missing id creates; a supplied id updates. Mutations are atomic. */
 cJSON *planner_command(Planner *planner, const char *op, const cJSON *input);
 cJSON *planner_parse(const char *text);

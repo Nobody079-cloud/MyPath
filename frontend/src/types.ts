@@ -22,6 +22,15 @@ export interface Action {
   scheduledMonth: string;
   groupId: number | null;
   done: boolean;
+  targetAmount: number | null;
+  unit: string;
+  totalAmount: number;
+}
+export interface ProgressEntry {
+  id: number;
+  actionId: number;
+  date: string;
+  amount: number;
 }
 export interface Condition {
   id: number;
@@ -36,6 +45,7 @@ export interface State {
   goals: Goal[];
   groups: Group[];
   actions: Action[];
+  entries: ProgressEntry[];
   links: { actionId: number; goalId: number }[];
   conditions: Condition[];
 }
@@ -48,6 +58,8 @@ export interface Draft {
   purpose: string;
   expectedMinutes: number;
   count: number;
+  targetAmount: number | null;
+  unit: string;
   groupId: number | null;
   goalIds: number[];
   goalId: number | null;

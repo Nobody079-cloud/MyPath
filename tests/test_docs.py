@@ -52,7 +52,8 @@ class ValidationTests(unittest.TestCase):
 
     def test_markdown_links_and_structure(self):
         files = [ROOT / 'README.md', ROOT / 'vendor/README.md']
-        files += [p for p in (ROOT / 'docs').glob('MVP*.md') if p.is_file()]
+        files += [p for p in (ROOT / 'docs').glob('*.md')
+                  if p.name.startswith('MVP') or p.name == 'PRODUCT_PLAN.md']
         for path in files:
             text = path.read_text()
             self.assertTrue(text.startswith('# '), path.name)
