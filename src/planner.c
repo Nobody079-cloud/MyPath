@@ -47,9 +47,9 @@ int planner_open(Planner *p, const char *path) {
         return 0;
     int version = sqlite3_step(s) == SQLITE_ROW ? sqlite3_column_int(s, 0) : -1;
     sqlite3_finalize(s);
-    if (version == 2)
+    if (version == 3)
         return exec_sql(p, "PRAGMA foreign_keys=ON");
-    if (version != 0 && version != 1)
+    if (version < 0 || version > 3)
         return fail(p, 500, "数据库版本不受支持，请使用匹配的程序");
     return exec_sql(
         p,
@@ -88,7 +88,29 @@ int planner_open(Planner *p, const char *path) {
         "END AS done FROM actions a LEFT JOIN action_targets t ON t.action_id=a.id "
         "LEFT JOIN (SELECT action_id,SUM(amount) AS total_amount FROM progress_entries "
         "GROUP BY action_id) e ON e.action_id=a.id;"
-        "PRAGMA user_version=2; COMMIT;");
+        "CREATE TABLE IF NOT EXISTS group_settings("
+        "group_id INTEGER PRIMARY KEY REFERENCES groups(id),parent_id INTEGER REFERENCES "
+        "groups(id),"
+        "weight_percent REAL NOT NULL DEFAULT 100 CHECK(weight_percent>0 AND weight_percent<=100));"
+        "CREATE INDEX IF NOT EXISTS group_parents ON group_settings(parent_id);"
+        "CREATE TABLE IF NOT EXISTS group_goals(group_id INTEGER NOT NULL REFERENCES groups(id),"
+        "goal_id INTEGER NOT NULL REFERENCES goals(id),PRIMARY KEY(group_id,goal_id));"
+        "CREATE INDEX IF NOT EXISTS group_goals_goal ON group_goals(goal_id);"
+        "CREATE VIEW IF NOT EXISTS group_tree AS WITH RECURSIVE descendants(ancestor,child,depth) "
+        "AS ("
+        "SELECT id,id,0 FROM groups UNION ALL SELECT d.ancestor,s.group_id,d.depth+1 FROM "
+        "descendants d "
+        "JOIN group_settings s ON s.parent_id=d.child) SELECT ancestor,child,depth FROM "
+        "descendants;"
+        "CREATE VIEW IF NOT EXISTS group_totals AS SELECT t.ancestor AS group_id,COUNT(a.id) AS "
+        "total,COALESCE(SUM(a.done),0) AS completed FROM group_tree t LEFT JOIN action_progress a "
+        "ON a.group_id=t.child GROUP BY t.ancestor;"
+        // Each goal takes its weight from the nearest linked ancestor of an action's group.
+        "CREATE VIEW IF NOT EXISTS goal_owners AS SELECT child,goal_id,owner_id FROM "
+        "(SELECT t.child,l.goal_id,l.group_id AS owner_id,ROW_NUMBER() OVER "
+        "(PARTITION BY t.child,l.goal_id ORDER BY t.depth) AS priority FROM group_goals l "
+        "JOIN group_tree t ON t.ancestor=l.group_id) WHERE priority=1;"
+        "PRAGMA user_version=3; COMMIT;");
 }
 void planner_close(Planner *p) {
     if (p->db)
@@ -176,8 +198,9 @@ static int valid_links(Planner *p, const cJSON *ids) {
     }
     return 1;
 }
-static int set_links(Planner *p, int id, const cJSON *ids) {
-    sqlite3_stmt *s = prepare(p, "DELETE FROM links WHERE action_id=?");
+static int set_links(Planner *p, int id, const cJSON *ids, int for_group) {
+    sqlite3_stmt *s = prepare(p, for_group ? "DELETE FROM group_goals WHERE group_id=?"
+                                           : "DELETE FROM links WHERE action_id=?");
     if (!s)
         return 0;
     sqlite3_bind_int(s, 1, id);
@@ -185,7 +208,8 @@ static int set_links(Planner *p, int id, const cJSON *ids) {
         return 0;
     const cJSON *v;
     cJSON_ArrayForEach(v, ids) {
-        s = prepare(p, "INSERT OR IGNORE INTO links(action_id,goal_id) VALUES(?,?)");
+        s = prepare(p, for_group ? "INSERT OR IGNORE INTO group_goals(group_id,goal_id) VALUES(?,?)"
+                                 : "INSERT OR IGNORE INTO links(action_id,goal_id) VALUES(?,?)");
         if (!s)
             return 0;
         sqlite3_bind_int(s, 1, id);
@@ -229,6 +253,49 @@ static int save_target(Planner *p, int action_id, const cJSON *o) {
     if (!target && !sqlite3_changes(p->db))
         return fail(p, 400, "设置单位需要先填写累计目标");
     return 1;
+}
+static int save_group_settings(Planner *p, int group_id, const cJSON *o) {
+    const cJSON *parent = item(o, "parentId");
+    const cJSON *weight = item(o, "weightPercent");
+    int parent_id = 0;
+    if (!optional_id(p, o, "parentId", &parent_id))
+        return 0;
+    if (weight && (!cJSON_IsNumber(weight) || !isfinite(weight->valuedouble) ||
+                   weight->valuedouble <= 0 || weight->valuedouble > 100))
+        return fail(p, 400, "任务组权重须大于 0 且不超过 100%");
+    if (parent_id) {
+        if (!exists(p, "groups", parent_id))
+            return 0;
+        sqlite3_stmt *check = prepare(p, "SELECT EXISTS(SELECT 1 FROM group_tree "
+                                         "WHERE ancestor=? AND child=?)");
+        if (!check)
+            return 0;
+        sqlite3_bind_int(check, 1, group_id);
+        sqlite3_bind_int(check, 2, parent_id);
+        int rc = sqlite3_step(check);
+        int cyclic = sqlite3_column_int(check, 0);
+        sqlite3_finalize(check);
+        if (rc != SQLITE_ROW)
+            return sql_error(p);
+        if (cyclic)
+            return fail(p, 400, "父任务组不能是自己或自己的子任务组");
+    }
+    sqlite3_stmt *s = prepare(
+        p, "INSERT INTO group_settings(group_id,parent_id,weight_percent) "
+           "VALUES(?1,?2,COALESCE(?3,100)) "
+           "ON CONFLICT(group_id) DO UPDATE SET parent_id=CASE WHEN ?4 THEN ?2 ELSE parent_id END,"
+           "weight_percent=COALESCE(?3,weight_percent)");
+    if (!s)
+        return 0;
+    sqlite3_bind_int(s, 1, group_id);
+    bind_id(s, 2, parent_id);
+    if (weight)
+        sqlite3_bind_double(s, 3, weight->valuedouble);
+    sqlite3_bind_int(s, 4, parent != NULL);
+    if (!finish(p, s))
+        return 0;
+    const cJSON *ids = item(o, "goalIds");
+    return !ids || set_links(p, group_id, ids, 1);
 }
 static int valid_date(const char *date) {
     if (strlen(date) != 10 || date[7] != '-' || !isdigit((unsigned char)date[8]) ||
@@ -358,9 +425,9 @@ static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
             sqlite3_bind_int(s, 5, id);
     } else if (is_group) {
         const cJSON *count = item(o, "count");
-        if ((!id && !whole(count, 1, 500)) || (id && (count || ids)))
-            return fail(p, 400, "新任务组须包含 1 至 500 项行动；编辑任务组只修改名称和月份");
-        if (!id && !valid_links(p, ids))
+        if ((!id && !whole(count, 0, 500)) || (id && count))
+            return fail(p, 400, "新任务组可创建 0 至 500 项行动；编辑时不可批量创建行动");
+        if (ids && !valid_links(p, ids))
             return 0;
         s = prepare(p, id ? "UPDATE groups SET title=?,month=? WHERE id=?"
                           : "INSERT INTO groups(title,month) VALUES(?,?)");
@@ -420,7 +487,11 @@ static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
         id = (int)sqlite3_last_insert_rowid(p->db);
     *saved_id = id;
     if (is_action)
-        return save_target(p, id, o) && set_links(p, id, ids);
+        return save_target(p, id, o) && set_links(p, id, ids, 0);
+    int group_settings =
+        is_group && (item(o, "parentId") || item(o, "weightPercent") || (item(o, "id") && ids));
+    if (group_settings && !save_group_settings(p, id, o))
+        return 0;
     if (is_group && item(o, "count")) {
         int count = item(o, "count")->valueint;
         for (int i = 1; i <= count; i++) {
@@ -431,22 +502,23 @@ static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
                 return 0;
             bind_string(s, 1, name);
             sqlite3_bind_int(s, 2, id);
-            if (!finish(p, s) || !set_links(p, (int)sqlite3_last_insert_rowid(p->db), ids))
+            if (!finish(p, s) ||
+                (!group_settings && !set_links(p, (int)sqlite3_last_insert_rowid(p->db), ids, 0)))
                 return 0;
         }
     }
     return 1;
 }
 static int fields_valid(const cJSON *o, const char *op) {
-    const char *allowed = strcmp(op, "goal.save") == 0 ? "|id|title|purpose|month|expectedMinutes|"
-                          : strcmp(op, "group.save") == 0 ? "|id|title|month|count|goalIds|"
-                          : strcmp(op, "action.save") == 0
-                              ? "|id|title|month|groupId|goalIds|targetAmount|unit|"
-                          : strcmp(op, "action.log") == 0 ? "|id|actionId|date|amount|requestKey|"
-                          : strcmp(op, "action.complete") == 0 ? "|id|done|"
-                          : strcmp(op, "condition.save") == 0
-                              ? "|id|title|month|goalId|preparationGoalId|status|result|"
-                              : "";
+    const char *allowed =
+        strcmp(op, "goal.save") == 0     ? "|id|title|purpose|month|expectedMinutes|"
+        : strcmp(op, "group.save") == 0  ? "|id|title|month|count|goalIds|parentId|weightPercent|"
+        : strcmp(op, "action.save") == 0 ? "|id|title|month|groupId|goalIds|targetAmount|unit|"
+        : strcmp(op, "action.log") == 0  ? "|id|actionId|date|amount|requestKey|"
+        : strcmp(op, "action.complete") == 0 ? "|id|done|"
+        : strcmp(op, "condition.save") == 0
+            ? "|id|title|month|goalId|preparationGoalId|status|result|"
+            : "";
     const cJSON *v;
     cJSON_ArrayForEach(v, o) {
         char key[128];
@@ -508,11 +580,18 @@ static cJSON *query_rows(Planner *p, const char *sql) {
                 else
                     cJSON_AddNumberToObject(row, key, sqlite3_column_int64(s, i));
                 break;
+            case SQLITE_FLOAT:
+                cJSON_AddNumberToObject(row, key, sqlite3_column_double(s, i));
+                break;
             default:
-                cJSON_AddStringToObject(row, key, (const char *)sqlite3_column_text(s, i));
+                if (!strcmp(key, "goalIds"))
+                    cJSON_AddItemToObject(row, key,
+                                          planner_parse((const char *)sqlite3_column_text(s, i)));
+                else
+                    cJSON_AddStringToObject(row, key, (const char *)sqlite3_column_text(s, i));
             }
         }
-        if (item(row, "total")) {
+        if (item(row, "total") && !item(row, "percent")) {
             int total = item(row, "total")->valueint;
             int completed = item(row, "completed")->valueint;
             if (total)
@@ -537,12 +616,32 @@ cJSON *planner_snapshot(Planner *p) {
         return NULL;
     const char *keys[] = {"goals", "groups", "actions", "links", "conditions", "entries"};
     const char *queries[] = {
-        "SELECT g.id,g.title,g.purpose,g.month,g.expected_minutes AS expectedMinutes,COUNT(a.id) "
-        "AS total,"
-        "COALESCE(SUM(a.done),0) AS completed FROM goals g LEFT JOIN links l ON l.goal_id=g.id "
-        "LEFT JOIN action_progress a ON a.id=l.action_id GROUP BY g.id ORDER BY g.month,g.id",
-        "SELECT g.*,COUNT(a.id) AS total,COALESCE(SUM(a.done),0) AS completed FROM groups g "
-        "LEFT JOIN action_progress a ON a.group_id=g.id GROUP BY g.id ORDER BY g.month,g.id",
+        "WITH owned AS (SELECT a.id AS action_id,o.goal_id,o.owner_id,a.done FROM goal_owners o "
+        "JOIN action_progress a ON a.group_id=o.child),"
+        "outside_groups AS (SELECT * FROM links EXCEPT SELECT action_id,goal_id FROM owned),"
+        "direct AS (SELECT l.goal_id,COUNT(*) AS total,SUM(a.done) AS completed FROM "
+        "outside_groups l "
+        "JOIN action_progress a ON a.id=l.action_id GROUP BY l.goal_id),"
+        "buckets AS (SELECT l.goal_id,s.weight_percent AS weight,COUNT(o.action_id) AS total,"
+        "COALESCE(SUM(o.done),0) AS completed FROM group_goals l JOIN group_settings s ON "
+        "s.group_id=l.group_id LEFT JOIN owned o ON o.goal_id=l.goal_id AND o.owner_id=l.group_id "
+        "GROUP BY l.goal_id,l.group_id),"
+        "weighted AS (SELECT goal_id,SUM(total) AS total,SUM(completed) AS completed,"
+        "SUM(weight) AS allocated,SUM(COALESCE(weight*completed/NULLIF(total,0),0)) AS earned "
+        "FROM buckets GROUP BY goal_id) "
+        "SELECT g.id,g.title,g.purpose,g.month,g.expected_minutes AS expectedMinutes,"
+        "COALESCE(d.total,0)+COALESCE(w.total,0) AS total,"
+        "COALESCE(d.completed,0)+COALESCE(w.completed,0) AS completed,"
+        "CASE WHEN w.goal_id IS NULL THEN 100.0*d.completed/d.total ELSE "
+        "100.0*w.earned/MAX(100.0,w.allocated)+"
+        "COALESCE(MAX(0.0,100.0-w.allocated)*d.completed/d.total,0) END AS percent "
+        "FROM goals g LEFT JOIN direct d ON d.goal_id=g.id LEFT JOIN weighted w ON w.goal_id=g.id "
+        "ORDER BY g.month,g.id",
+        "SELECT g.*,s.parent_id AS parentId,COALESCE(s.weight_percent,100) AS weightPercent,"
+        "(SELECT json_group_array(goal_id) FROM (SELECT goal_id FROM group_goals l "
+        "WHERE l.group_id=g.id ORDER BY goal_id)) AS goalIds,t.total,t.completed FROM groups g "
+        "LEFT JOIN group_settings s ON s.group_id=g.id JOIN group_totals t ON t.group_id=g.id "
+        "ORDER BY g.month,g.id",
         "SELECT a.id,a.title,a.month,a.group_id AS groupId,a.done,COALESCE(a.month,g.month) AS "
         "scheduledMonth,a.target_amount AS targetAmount,a.unit,a.total_amount AS totalAmount "
         "FROM action_progress a LEFT JOIN groups g ON g.id=a.group_id ORDER BY a.id",

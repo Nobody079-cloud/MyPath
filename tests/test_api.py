@@ -204,7 +204,101 @@ class ApiTests(unittest.TestCase):
             self.assertIsNone(snapshot['actions'][0]['targetAmount'])
             self.assertIs(snapshot['actions'][0]['done'], True)
         with sqlite3.connect(path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (2,))
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (3,))
+
+    def test_05_nested_weighted_groups(self):
+        month = '2026-12'
+        goal, other = [self.cmd('goal.save', {'title': name, 'month': month})['id']
+                       for name in ['申请', '课程']]
+        def group(name, **data):
+            return self.cmd('group.save', {'title': name, 'month': month, **data})['id']
+        def state():
+            return self.request('GET', '/api/state')[1]
+        def goal_row(goal_id):
+            return next(g for g in state()['goals'] if g['id'] == goal_id)
+        def progress(goal_id, completed, total, percent):
+            current = goal_row(goal_id)
+            self.assertEqual((current['completed'], current['total']), (completed, total))
+            self.assertAlmostEqual(current['percent'], percent)
+        def finish(action):
+            self.cmd('action.complete', {'id': action, 'done': True})
+
+        parent = group('父组', count=1, goalIds=[goal, other, goal], weightPercent=40)
+        child = group('子组', parentId=parent, count=0, goalIds=[], weightPercent=50)
+        leaf = group('孙组', parentId=child, count=1, goalIds=[], weightPercent=100)
+        snapshot = state()
+        first = next(a['id'] for a in snapshot['actions'] if a['groupId'] == parent)
+        last = next(a['id'] for a in snapshot['actions'] if a['groupId'] == leaf)
+        self.assertFalse(any(l['actionId'] in [first, last] for l in snapshot['links']))
+        # A direct link inside a weighted group counts once for that goal.
+        self.cmd('action.save', {'id': last, 'title': '孙组行动', 'groupId': leaf,
+                                 'goalIds': [goal]})
+        finish(last)
+        progress(goal, 1, 2, 20)
+        finish(first)
+        progress(goal, 2, 2, 40)
+        direct = self.cmd('action.save', {'title': '独立行动', 'month': month, 'goalIds': [goal]})['id']
+        progress(goal, 2, 3, 40)
+        finish(direct)
+        progress(goal, 3, 3, 100)
+        progress(other, 2, 2, 40)
+
+        # The nearer subgroup claims its own action for this goal only.
+        group('子组', id=child, goalIds=[goal], weightPercent=80)
+        self.cmd('action.complete', {'id': first, 'done': False})
+        progress(goal, 2, 3, 100 * 80 / 120)
+        progress(other, 1, 2, 20)
+        group('子组改名', id=child)  # Old clients omit all hierarchy and weight fields.
+        child_row = next(g for g in state()['groups'] if g['id'] == child)
+        self.assertEqual((child_row['parentId'], child_row['goalIds'], child_row['weightPercent']),
+                         (parent, [goal], 80))
+        parent_row = next(g for g in state()['groups'] if g['id'] == parent)
+        self.assertEqual((parent_row['completed'], parent_row['total']), (1, 2))
+        self.assertEqual(parent_row['goalIds'], [goal, other])
+
+        before = state()
+        for invalid, status in [({'parentId': leaf}, 400), ({'parentId': parent}, 400),
+                                ({'parentId': 999999}, 404), ({'weightPercent': 0}, 400),
+                                ({'weightPercent': 101}, 400), ({'goalIds': [999999]}, 404)]:
+            self.cmd('group.save', {'id': parent, 'title': '应回滚', 'month': month, **invalid}, status)
+            self.assertEqual(state(), before)
+        group('子组改名', id=child, parentId=None, goalIds=[], weightPercent=10.5)
+        progress(goal, 2, 3, 60)
+        progress(other, 0, 1, 0)
+        self.assertIn({'actionId': last, 'goalId': goal}, state()['links'])
+        saved = state()
+        self.stop()
+        self.start()
+        self.assertEqual(state(), saved)
+
+    def test_06_version_two_group_and_daily_records(self):
+        path = pathlib.Path(self.temp.name) / 'version-two.sqlite'
+        with sqlite3.connect(path) as db:
+            db.executescript("""
+                CREATE TABLE groups(id INTEGER PRIMARY KEY,title TEXT,month TEXT);
+                CREATE TABLE goals(id INTEGER PRIMARY KEY,title TEXT,purpose TEXT,month TEXT,
+                                   expected_minutes INTEGER);
+                CREATE TABLE actions(id INTEGER PRIMARY KEY,title TEXT,month TEXT,group_id INTEGER,
+                                     done INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE links(action_id INTEGER NOT NULL,goal_id INTEGER NOT NULL,
+                                   PRIMARY KEY(action_id,goal_id));
+                CREATE TABLE action_targets(action_id INTEGER PRIMARY KEY,target_amount INTEGER,unit TEXT);
+                CREATE TABLE progress_entries(id INTEGER PRIMARY KEY,action_id INTEGER,date TEXT,
+                                              amount INTEGER,request_key TEXT);
+                INSERT INTO groups VALUES(12,'打卡','2026-11');
+                INSERT INTO goals VALUES(20,'目标','','2026-11',0);
+                INSERT INTO actions VALUES(7,'步行',NULL,12,0),(8,'考试','2026-12',NULL,0);
+                INSERT INTO links VALUES(7,20),(8,20);
+                INSERT INTO action_targets VALUES(7,40,'分');
+                INSERT INTO progress_entries VALUES(5,7,'2026-11-22',40,'once');
+                PRAGMA user_version=2;
+            """)
+        snapshot = json.loads(subprocess.check_output([str(ROOT / 'build/planner'), str(path), 'state']))
+        group = snapshot['groups'][0]
+        self.assertEqual((group['parentId'], group['weightPercent'], group['goalIds']), (None, 100, []))
+        self.assertEqual((group['total'], group['completed'], snapshot['goals'][0]['percent']), (1, 1, 50))
+        self.assertEqual(snapshot['entries'], [{'id': 5, 'actionId': 7, 'date': '2026-11-22', 'amount': 40}])
+        self.assertEqual(snapshot['actions'][0]['scheduledMonth'], '2026-11')
 
 
 if __name__ == '__main__':
