@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 async function createFromMenu(page: Page, kind: '目标' | '任务组' | '行动' | '等待条件') {
   await page.getByRole('button', { name: '新建', exact: true }).click();
@@ -11,6 +11,27 @@ async function sendCommand(request: APIRequestContext, op: string, data: object)
   const { id } = await response.json();
   expect(typeof id).toBe('number');
   return id;
+}
+
+async function visibleBox(locator: Locator) {
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('Expected a visible canvas control');
+  return box;
+}
+
+// Measure in canvas coordinates so scrolling the view cannot look like moving a card.
+function canvasPosition(locator: Locator) {
+  return locator.evaluate((card) => {
+    const scroller = card.closest('.workflow-scroll');
+    if (!scroller) throw new Error('Expected a card inside the scrollable canvas');
+    const bounds = card.getBoundingClientRect();
+    const viewport = scroller.getBoundingClientRect();
+    return {
+      x: bounds.left - viewport.left + scroller.scrollLeft,
+      y: bounds.top - viewport.top + scroller.scrollTop,
+    };
+  });
 }
 
 test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', async ({ page }) => {
@@ -213,6 +234,17 @@ test('goal filters and workflow reflect saved action links and preparation condi
     month: '2041-02',
     goalIds: [prep],
   });
+  const isolated = await save('action.save', {
+    title: '独立阅读',
+    month: '2041-02',
+    goalIds: [],
+  });
+  const noPrep = await save('condition.save', {
+    title: '报名条件',
+    goalId: target,
+    month: '2041-12',
+    status: 'met',
+  });
   await save('action.complete', { id: grouped, done: true });
   await save('action.complete', { id: action, done: true });
 
@@ -265,30 +297,156 @@ test('goal filters and workflow reflect saved action links and preparation condi
   const flow = page.getByRole('region', { name: '规划工作流' });
   const prepNode = `goal-${prep}`;
   const targetNode = `goal-${target}`;
-  const groupNode = `group-${group}-2041-01-${prep}`;
+  const groupNode = `group-${group}`;
+  const groupedNode = `action-${grouped}`;
   const actionNode = `action-${action}`;
   const node = (key: string) => flow.locator(`[data-workflow-node="${key}"]`);
   const edge = (from: string, to: string) =>
     flow.locator(`[role="img"][data-from="${from}"][data-to="${to}"]`);
   await expect(node(groupNode)).toContainText('准备材料');
-  await expect(edge(groupNode, prepNode)).toHaveCount(1);
-  await expect(edge(`group-${group}-2041-01-none`, prepNode)).toHaveCount(0);
+  await expect(node(groupedNode)).toContainText('整理实验记录');
+  await expect(node(`action-${isolated}`)).toContainText('独立阅读');
+  await expect(node(`goal-${emptyGoal}`)).toContainText('暑期计划');
+  await expect(edge(groupNode, groupedNode)).toHaveCount(1);
+  await expect(flow.locator(`[role="img"][data-from="${groupNode}"]`)).toHaveCount(2);
+  await expect(edge(groupedNode, prepNode)).toHaveCount(1);
+  await expect(edge(groupNode, prepNode)).toHaveCount(0);
   await expect(edge(actionNode, prepNode)).toHaveCount(1);
-  await expect(edge(prepNode, targetNode)).toHaveAccessibleName(/导师确认/);
+  const condition = flow
+    .locator('[data-workflow-node^="condition-"]')
+    .filter({ hasText: '导师确认' });
+  await expect(condition).toHaveCount(1);
+  const conditionKey = await condition.getAttribute('data-workflow-node');
+  if (!conditionKey) throw new Error('等待条件缺少图示节点');
+  await expect(edge(prepNode, conditionKey)).toHaveCount(1);
+  await expect(edge(conditionKey, targetNode)).toHaveCount(1);
+  await expect(node(`condition-${noPrep}`)).toContainText('报名条件');
+  await expect(edge(`condition-${noPrep}`, targetNode)).toHaveCount(1);
+  await expect(flow.locator(`[role="img"][data-to="condition-${noPrep}"]`)).toHaveCount(0);
   await expect(edge(actionNode, targetNode)).toHaveCount(0);
   const horizontalPositions: number[] = [];
-  for (const key of [groupNode, actionNode, prepNode, targetNode]) {
+  for (const key of [groupNode, actionNode, prepNode, conditionKey, targetNode]) {
     horizontalPositions.push(await node(key).evaluate((el) => el.getBoundingClientRect().left));
   }
   expect([...horizontalPositions].sort((a, b) => a - b)).toEqual(horizontalPositions);
   expect(new Set(horizontalPositions).size).toBe(horizontalPositions.length);
   await node(groupNode).click();
   const details = flow.getByRole('region', { name: '选中节点详情' });
-  await details.getByText('查看这 1 项行动').click();
+  await details.getByText('查看这 2 项行动').click();
   await expect(details.getByText(/整理实验记录/)).toBeVisible();
-  await node(prepNode).click();
+  await condition.click();
   await expect(details).toContainText('导师确认');
   await expect(details).toContainText('条件已满足');
+});
+
+test('move a card across months, follow its edge, resize, reload and reset the canvas', async ({
+  page,
+  request,
+}) => {
+  const goal = await sendCommand(request, 'goal.save', { title: '拖动测试目标', month: '1900-02' });
+  const action = await sendCommand(request, 'action.save', {
+    title: '拖动测试行动',
+    month: '1900-01',
+    goalIds: [goal],
+  });
+  await page.goto('/#workflow');
+  const graph = page.getByRole('region', { name: '规划工作流' });
+  const card = graph.locator(`[data-workflow-node="action-${action}"]`);
+  const target = graph.locator(`[data-workflow-node="goal-${goal}"]`);
+  const path = graph.locator(`[data-from="action-${action}"][data-to="goal-${goal}"] path`);
+  const frame = graph.locator('.workflow-frame');
+  const reset = graph.getByRole('button', { name: '恢复自动布局' });
+  await expect(card).toContainText('1900-01');
+  const origin = await canvasPosition(card);
+  const february = await canvasPosition(target);
+  expect(february.x).toBeGreaterThan(origin.x);
+  const originalPath = await path.getAttribute('d');
+  const baseSize = await visibleBox(frame);
+  const cardBox = await visibleBox(card);
+  const start = { x: cardBox.x + cardBox.width / 2, y: cardBox.y + cardBox.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + february.x - origin.x + 10, start.y + 75, { steps: 12 });
+  await expect.poll(() => path.getAttribute('d')).not.toBe(originalPath);
+  await page.mouse.up();
+  const moved = await canvasPosition(card);
+  expect(moved.x).toBeGreaterThanOrEqual(february.x);
+  expect(moved.y).toBeGreaterThan(origin.y);
+  await expect(card).toContainText('1900-01');
+  await expect(card).toHaveAttribute('aria-pressed', 'false');
+  const handle = await visibleBox(graph.getByRole('button', { name: '调整画布大小' }));
+  const corner = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.down();
+  await page.mouse.move(corner.x - 100, corner.y - 50, { steps: 6 });
+  await page.mouse.up();
+  const resized = await visibleBox(frame);
+  expect(resized.width).toBeLessThan(baseSize.width);
+  expect(resized.height).toBeLessThan(baseSize.height);
+
+  await page.reload();
+  await expect(card).toBeVisible();
+  expect(await canvasPosition(card)).toEqual(moved);
+  const restoredSize = await visibleBox(frame);
+  expect(restoredSize.width).toBeCloseTo(resized.width);
+  expect(restoredSize.height).toBeCloseTo(resized.height);
+  const state = await request.get('/api/state');
+  await expect(state).toBeOK();
+  expect(await state.json()).toMatchObject({
+    actions: expect.arrayContaining([
+      expect.objectContaining({ id: action, scheduledMonth: '1900-01' }),
+    ]),
+    links: expect.arrayContaining([{ actionId: action, goalId: goal }]),
+  });
+  await reset.click();
+  await expect.poll(() => canvasPosition(card)).toEqual(origin);
+  await expect(path).toHaveAttribute('d', originalPath ?? '');
+  expect((await visibleBox(frame)).width).toBeCloseTo(resized.width);
+  await graph.getByRole('button', { name: '默认尺寸' }).click();
+  const defaultSize = await visibleBox(frame);
+  expect(defaultSize.width).toBeCloseTo(baseSize.width);
+  expect(defaultSize.height).toBeCloseTo(baseSize.height);
+});
+
+test.describe('narrow touch canvas', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('a finger can move an isolated action without stretching the page', async ({
+    page,
+    request,
+  }) => {
+    const id = await sendCommand(request, 'action.save', {
+      title: '触屏可移动的行动',
+      month: '1900-01',
+      goalIds: [],
+    });
+    await page.goto('/#workflow');
+    const card = page.locator(`[data-workflow-node="action-${id}"]`);
+    const start = await canvasPosition(card);
+    const box = await visibleBox(card);
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (const offset of [10, 30, 50]) {
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + offset, y: y + offset }],
+      });
+    }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await session.detach();
+    const moved = await canvasPosition(card);
+    expect(moved.x).toBeGreaterThan(start.x + 25);
+    expect(moved.y).toBeGreaterThan(start.y + 25);
+    await card.tap();
+    await expect(page.getByRole('region', { name: '选中节点详情' })).toContainText(
+      '触屏可移动的行动',
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
 });
 
 test.describe('homepage actions', () => {
