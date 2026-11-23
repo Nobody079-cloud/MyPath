@@ -81,7 +81,7 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   );
   await page.getByRole('button', { name: '查看 2026-10', exact: true }).click();
   const group = page.getByTestId('group-1');
-  await group.locator('summary').first().click();
+  await group.getByRole('button', { name: '挑战题', exact: true }).click();
   const first = page.getByTestId('action-1');
   await first.getByRole('checkbox').check();
   await expect(group).toContainText('1 / 30');
@@ -541,6 +541,8 @@ test.describe('homepage actions', () => {
     const ordinary = focus.getByTestId(`focus-action-${regular}`);
     const firstGoal = page.getByTestId(`goal-${prep}`);
     const secondGoal = page.getByTestId(`goal-${second}`);
+    await expect(ordinary).toHaveCount(0);
+    await focus.getByRole('button', { name: '校园任务', exact: true }).click();
     await expect(ordinary.getByRole('checkbox')).toBeVisible();
     await expect(focus.getByTestId(`focus-action-${next}`)).toHaveCount(0);
     await ordinary.getByRole('checkbox').check();
@@ -604,6 +606,10 @@ test.describe('homepage actions', () => {
     await expect(secondGoal).toContainText('1 / 1');
     await page.reload();
     await focus.locator('summary').filter({ hasText: '已完成' }).click();
+    await focus
+      .locator('.focus-completed')
+      .getByRole('button', { name: '校园任务', exact: true })
+      .click();
     await expect(ordinary.getByRole('checkbox')).toBeChecked();
     await expect(walk).toContainText('累计 41/40 分');
     await expect(walk).toContainText('今日 +29 分');

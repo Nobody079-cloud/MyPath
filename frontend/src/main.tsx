@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { command, loadState } from './api';
 import type { Action, Condition, Draft, Goal, Group, Kind, Progress, State } from './types';
@@ -40,6 +41,120 @@ function Meter({ progress }: { progress: Progress }) {
         <strong>{percent === null ? '尚未设置行动' : `${Number(percent.toFixed(2))}%`}</strong>
       </div>
       <progress max={100} value={percent ?? 0} aria-label="行动准备进度" />
+    </div>
+  );
+}
+function TimelineGroup({
+  group,
+  mode,
+  displayMonth,
+  members,
+}: {
+  group: Group;
+  mode: 'focus' | 'year' | 'month';
+  displayMonth?: string;
+  members: () => React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const options = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    options.current?.querySelector('button')?.focus({ preventScroll: true });
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !options.current?.contains(event.target)) setMenu(null);
+    };
+    const close = () => setMenu(null);
+    document.addEventListener('pointerdown', outside);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [menu]);
+  const detail = () => {
+    window.location.hash = `groups/${group.id}/details`;
+  };
+  const toggle = () => setOpen((previous) => !previous);
+  return (
+    <div
+      className={`timeline-group group-${mode}`}
+      data-testid={`${mode === 'month' ? '' : mode + '-'}group-${group.id}`}
+    >
+      <button
+        ref={trigger}
+        className="group-toggle"
+        aria-label={displayMonth ? group.title + ' ' + displayMonth : group.title}
+        aria-expanded={open}
+        onClick={(e) => {
+          if (e.detail <= 1) toggle();
+        }}
+        onDoubleClick={detail}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+            e.preventDefault();
+            const bounds = e.currentTarget.getBoundingClientRect();
+            setMenu({ x: bounds.left, y: bounds.bottom });
+          }
+        }}
+      >
+        <span className="group-chevron" aria-hidden="true">
+          {open ? '▾' : '▸'}
+        </span>
+        <strong>{group.title}</strong>
+        {displayMonth && (
+          <time className="timeline-date" dateTime={displayMonth}>
+            {displayMonth}
+          </time>
+        )}
+        {mode !== 'year' && (
+          <small>
+            {group.completed} / {group.total} 项
+          </small>
+        )}
+      </button>
+      {open && <div className="timeline-members">{members()}</div>}
+      {menu &&
+        createPortal(
+          <div
+            className="timeline-options"
+            role="group"
+            aria-label="任务组操作"
+            ref={options}
+            style={{
+              left: `clamp(4px, ${menu.x}px, 100vw - 138px)`,
+              top: `clamp(4px, ${menu.y}px, 100vh - 90px)`,
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setMenu(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setMenu(null);
+                trigger.current?.focus();
+              }
+            }}
+          >
+            <button
+              onClick={() => {
+                setMenu(null);
+                toggle();
+                trigger.current?.focus();
+              }}
+            >
+              {open ? '收起任务组' : '展开任务组'}
+            </button>
+            <button onClick={detail}>任务组详情</button>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -212,6 +327,106 @@ function App() {
   const selected = inMonth(month);
   const currentActions = state.actions.filter((action) => action.scheduledMonth === thisMonth);
   const completed = currentActions.filter((action) => action.done);
+  const groupById = new Map(state.groups.map((g) => [g.id, g]));
+  function inScheduledGroup(id: number | null, period: string) {
+    let group = id === null ? undefined : groupById.get(id);
+    while (group) {
+      if (group.month === period) return true;
+      group = group.parentId === null ? undefined : groupById.get(group.parentId);
+    }
+    return false;
+  }
+  function renderFocusActions(actions: Action[]) {
+    const ids = new Set<number>();
+    for (const action of actions) {
+      let id = action.groupId;
+      while (id !== null && !ids.has(id)) {
+        ids.add(id);
+        id = groupById.get(id)?.parentId ?? null;
+      }
+    }
+    return (
+      <>
+        {renderGroups(
+          state.groups.filter((g) => ids.has(g.id)),
+          actions,
+          'focus',
+        )}
+        {actions.filter((a) => a.groupId === null).map((a) => renderAction(a, true))}
+      </>
+    );
+  }
+  function renderGroups(
+    groups: Group[],
+    actions: Action[],
+    mode: 'focus' | 'year' | 'month',
+    period?: string,
+  ) {
+    const memberGroups = mode === 'focus' ? groups : state.groups;
+    function row(g: Group): React.ReactNode {
+      return (
+        <TimelineGroup
+          group={g}
+          mode={mode}
+          displayMonth={period && g.month !== period ? g.month : undefined}
+          key={g.id}
+          members={() => {
+            const children = memberGroups.filter((child) => child.parentId === g.id);
+            const direct = actions.filter((action) => action.groupId === g.id);
+            return (
+              <>
+                {mode === 'month' && (
+                  <>
+                    <Meter progress={g} />
+                    <div className="group-tools">
+                      <button
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => edit('group', g)}
+                      >
+                        编辑任务组
+                      </button>
+                      <button
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => {
+                          edit('action');
+                          setDraft((d) => d && { ...d, groupId: g.id, month: '' });
+                        }}
+                      >
+                        ＋ 为此组添加行动
+                      </button>
+                    </div>
+                  </>
+                )}
+                {children.map(row)}
+                {direct.map((a) =>
+                  mode === 'year' ? (
+                    <p key={a.id}>
+                      <span>{a.title}</span>
+                      {a.scheduledMonth !== period && (
+                        <time className="timeline-date" dateTime={a.scheduledMonth}>
+                          {a.scheduledMonth}
+                        </time>
+                      )}
+                    </p>
+                  ) : (
+                    renderAction(a, mode === 'focus')
+                  ),
+                )}
+                {!direct.length && !children.length && <small>暂无成员</small>}
+              </>
+            );
+          }}
+        />
+      );
+    }
+    return groups
+      .filter((g) =>
+        period === undefined ? g.parentId === null : !inScheduledGroup(g.parentId, period),
+      )
+      .map(row);
+  }
   const todayEntries = new Map<Action['id'], State['entries']>();
   for (const entry of state.entries) {
     if (entry.date !== today) continue;
@@ -409,13 +624,11 @@ function App() {
                       添加本月行动
                     </button>
                   </header>
-                  {currentActions
-                    .filter((action) => !action.done)
-                    .map((action) => renderAction(action, true))}
+                  {renderFocusActions(currentActions.filter((action) => !action.done))}
                   {completed.length > 0 && (
                     <details className="focus-completed">
                       <summary>已完成（{completed.length}）</summary>
-                      {completed.map((action) => renderAction(action, true))}
+                      {renderFocusActions(completed)}
                     </details>
                   )}
                 </section>
@@ -512,8 +725,7 @@ function App() {
                         const m = `${year}-${String(i + 1).padStart(2, '0')}`;
                         const items = inMonth(m);
                         const separateActions = items.actions.filter(
-                          (a) =>
-                            !a.groupId || state.groups.find((g) => g.id === a.groupId)?.month !== m,
+                          (a) => !inScheduledGroup(a.groupId, m),
                         );
                         const count =
                           items.goals.length +
@@ -521,53 +733,56 @@ function App() {
                           items.conditions.length +
                           separateActions.length;
                         return (
-                          <button
+                          <article
                             key={m}
                             className={`month-tile${m === thisMonth ? ' current' : ''}${count ? '' : ' empty'}`}
-                            aria-label={`查看 ${m}`}
-                            onClick={() => {
-                              setMonth(m);
-                              setView('month');
-                            }}
                           >
-                            <div className="month-top">
-                              <strong>
-                                {String(i + 1).padStart(2, '0')}
-                                <small>月</small>
-                              </strong>
-                              {m === thisMonth && <span>本月</span>}
-                            </div>
-                            <div className="month-events">
-                              {separateActions.slice(0, 2).map((a) => (
-                                <p key={`action-${a.id}`}>
-                                  <span className="event-dot task" />
-                                  {a.title}
-                                </p>
-                              ))}
-                              {items.goals.slice(0, 2).map((g) => (
-                                <p key={g.id}>
-                                  <span className="event-dot goal" />
-                                  {g.title}
-                                </p>
-                              ))}
-                              {items.groups.slice(0, 1).map((g) => (
-                                <p key={g.id}>
-                                  <span className="event-dot task" />
-                                  {g.title}
-                                </p>
-                              ))}
-                              {items.conditions.slice(0, 1).map((c) => (
-                                <p key={c.id}>
-                                  <span className="event-dot waiting" />
-                                  {c.title}
-                                </p>
-                              ))}
-                              {!count && <p className="muted">无</p>}
-                            </div>
+                            <button
+                              className="month-open"
+                              aria-label={`查看 ${m}`}
+                              onClick={() => {
+                                setMonth(m);
+                                setView('month');
+                              }}
+                            >
+                              <div className="month-top">
+                                <strong>
+                                  {String(i + 1).padStart(2, '0')}
+                                  <small>月</small>
+                                </strong>
+                                {m === thisMonth && <span>本月</span>}
+                              </div>
+                              <div className="month-events">
+                                {separateActions.slice(0, 2).map((a) => (
+                                  <p key={`action-${a.id}`}>
+                                    <span className="event-dot task" />
+                                    {a.title}
+                                  </p>
+                                ))}
+                                {items.goals.slice(0, 2).map((g) => (
+                                  <p key={g.id}>
+                                    <span className="event-dot goal" />
+                                    {g.title}
+                                  </p>
+                                ))}
+                                {items.conditions.slice(0, 1).map((c) => (
+                                  <p key={c.id}>
+                                    <span className="event-dot waiting" />
+                                    {c.title}
+                                  </p>
+                                ))}
+                                {!count && <p className="muted">无</p>}
+                              </div>
+                            </button>
+                            {items.groups.length > 0 && (
+                              <div className="year-groups">
+                                {renderGroups(items.groups, state.actions, 'year', m)}
+                              </div>
+                            )}
                             <footer>
                               {items.actions.length} 项行动 <span>查看 →</span>
                             </footer>
-                          </button>
+                          </article>
                         );
                       })}
                     </div>
@@ -605,50 +820,9 @@ function App() {
                           </button>
                         </div>
                       ))}
-                      {selected.groups.map((g) => (
-                        <details className="group-card" key={g.id} data-testid={`group-${g.id}`}>
-                          <summary>
-                            <div>
-                              <span className="badge">任务组</span>
-                              <strong>{g.title}</strong>
-                            </div>
-                            <span>
-                              {g.completed} / {g.total} 项 <span className="chevron">⌄</span>
-                            </span>
-                          </summary>
-                          <div className="group-body">
-                            <Meter progress={g} />
-                            <div className="group-tools">
-                              <button
-                                className="text-button"
-                                disabled={busy}
-                                onClick={() => edit('group', g)}
-                              >
-                                编辑任务组
-                              </button>
-                              <button
-                                className="text-button"
-                                disabled={busy}
-                                onClick={() => {
-                                  edit('action');
-                                  setDraft((d) => (d ? { ...d, groupId: g.id, month: '' } : d));
-                                }}
-                              >
-                                ＋ 为此组添加行动
-                              </button>
-                            </div>
-                            {state.actions
-                              .filter((a) => a.groupId === g.id)
-                              .map((a) => renderAction(a))}
-                          </div>
-                        </details>
-                      ))}
+                      {renderGroups(selected.groups, state.actions, 'month', month)}
                       {selected.actions
-                        .filter(
-                          (a) =>
-                            !a.groupId ||
-                            state.groups.find((g) => g.id === a.groupId)?.month !== month,
-                        )
+                        .filter((a) => !inScheduledGroup(a.groupId, month))
                         .map((a) => renderAction(a))}
                       {selected.conditions.map((c) => (
                         <ConditionCard key={c.id} condition={c} />
