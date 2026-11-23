@@ -7,7 +7,7 @@ int main(int argc, char **argv) {
     if (argc < 3 || argc > 4 || (!strcmp(argv[2], "state") ? argc != 3 : argc != 4)) {
         fprintf(stderr, "Usage: planner DATABASE state\n       planner DATABASE OP 'JSON'\n"
                         "OP: goal.save | group.save | action.save | action.complete | action.log | "
-                        "condition.save\n");
+                        "condition.save | dependency.save | dependency.remove\n");
         return 2;
     }
     Planner p;

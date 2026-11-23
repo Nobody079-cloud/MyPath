@@ -204,7 +204,7 @@ class ApiTests(unittest.TestCase):
             self.assertIsNone(snapshot['actions'][0]['targetAmount'])
             self.assertIs(snapshot['actions'][0]['done'], True)
         with sqlite3.connect(path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (3,))
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (4,))
 
     def test_05_nested_weighted_groups(self):
         month = '2026-12'
@@ -299,6 +299,79 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((group['total'], group['completed'], snapshot['goals'][0]['percent']), (1, 1, 50))
         self.assertEqual(snapshot['entries'], [{'id': 5, 'actionId': 7, 'date': '2026-11-22', 'amount': 40}])
         self.assertEqual(snapshot['actions'][0]['scheduledMonth'], '2026-11')
+
+    def test_07_dependency_order(self):
+        month = '2026-12'
+        def group(title, **fields):
+            return self.cmd('group.save', {'title': title, 'month': month, 'count': 0, **fields})['id']
+        def action(title, **fields):
+            return self.cmd('action.save', {'title': title, 'month': month, 'goalIds': [], **fields})['id']
+        def edge(source, target, status=200):
+            return self.cmd('dependency.save', {'from': source, 'to': target}, status)
+        def state():
+            return self.request('GET', '/api/state')[1]
+
+        root = group('工作组')
+        sub = group('子组', parentId=root)
+        start_id = action('前置')
+        start = f'action-{start_id}'
+        finish_id = action('后置')
+        finish = f'action-{finish_id}'
+        inside = f'action-{action("子任务", groupId=sub)}'
+        root_key = f'group-{root}'
+        edge(start, root_key)
+        edge(root_key, finish)
+        before = state()
+        for src, dst, status in [
+            (start, root_key, 409), (start, start, 400), (finish, start, 400),
+            (inside, start, 400), (root_key, inside, 400), (inside, root_key, 400),
+            (finish, f'group-{sub}', 400), (root_key, 'goal-999999', 404),
+            ('action-01', root_key, 400), ('task-1', root_key, 400), (root_key, 1, 400)
+        ]:
+            edge(src, dst, status)
+        self.cmd('action.save', {'id': start_id, 'title': '移动', 'month': month,
+                                 'goalIds': [], 'groupId': sub}, 400)
+        self.assertEqual(state(), before)
+        second = group('第二组')
+        edge(root_key, f'group-{second}')
+        self.cmd('group.save', {'id': second, 'title': '第二组', 'month': month,
+                                'parentId': sub}, 400)
+        self.assertIsNone(next(g['parentId'] for g in state()['groups'] if g['id'] == second))
+
+        goal = self.cmd('goal.save', {'title': '后续目标', 'month': month})['id']
+        condition = self.cmd('condition.save', {'title': '等待', 'month': month,
+                             'goalId': goal, 'status': 'waiting'})['id']
+        last = {'from': f'condition-{condition}', 'to': f'goal-{goal}'}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: self.request('POST', '/api/command',
+                         {'op': 'dependency.save', 'data': last})[0], range(2)))
+        self.assertEqual(sorted(results), [200, 409])
+        self.stop()
+        self.start()
+        self.assertIn(last, state()['dependencies'])
+        cli = [str(ROOT / 'build/planner'), self.database]
+        subprocess.run([*cli, 'dependency.remove', json.dumps(last)], check=True, capture_output=True)
+        self.assertNotIn(last, state()['dependencies'])
+        self.cmd('dependency.remove', last, 404)
+
+    def test_08_version_three_graph_upgrade(self):
+        path = pathlib.Path(self.temp.name) / 'version-three.sqlite'
+        with sqlite3.connect(path) as db:
+            db.executescript("""
+                CREATE TABLE groups(id INTEGER PRIMARY KEY,title TEXT,month TEXT);
+                CREATE TABLE group_settings(group_id INTEGER PRIMARY KEY,parent_id INTEGER,
+                                            weight_percent REAL);
+                INSERT INTO groups VALUES(4,'原任务组','2026-12'),(5,'原子组','2026-12');
+                INSERT INTO group_settings VALUES(5,4,22.5);
+                PRAGMA user_version=3;
+            """)
+        cli = [str(ROOT / 'build/planner'), str(path)]
+        old = json.loads(subprocess.check_output([*cli, 'state']))
+        self.assertEqual(old['dependencies'], [])
+        self.assertEqual((old['groups'][1]['parentId'], old['groups'][1]['weightPercent']), (4, 22.5))
+        with sqlite3.connect(path) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (4,))
+        self.assertEqual(json.loads(subprocess.check_output([*cli, 'state'])), old)
 
 
 if __name__ == '__main__':

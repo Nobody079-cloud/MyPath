@@ -47,9 +47,9 @@ int planner_open(Planner *p, const char *path) {
         return 0;
     int version = sqlite3_step(s) == SQLITE_ROW ? sqlite3_column_int(s, 0) : -1;
     sqlite3_finalize(s);
-    if (version == 3)
+    if (version == 4)
         return exec_sql(p, "PRAGMA foreign_keys=ON");
-    if (version < 0 || version > 3)
+    if (version < 0 || version > 4)
         return fail(p, 500, "数据库版本不受支持，请使用匹配的程序");
     return exec_sql(
         p,
@@ -110,7 +110,23 @@ int planner_open(Planner *p, const char *path) {
         "(SELECT t.child,l.goal_id,l.group_id AS owner_id,ROW_NUMBER() OVER "
         "(PARTITION BY t.child,l.goal_id ORDER BY t.depth) AS priority FROM group_goals l "
         "JOIN group_tree t ON t.ancestor=l.group_id) WHERE priority=1;"
-        "PRAGMA user_version=3; COMMIT;");
+        "CREATE TABLE IF NOT EXISTS dependencies("
+        "id INTEGER PRIMARY KEY,source TEXT NOT NULL,target TEXT NOT NULL,"
+        "CHECK(source<>target),UNIQUE(source,target));"
+        // Each group starts before, and finishes after, every one of its members.
+        // A dependency on a group enters its start. A dependency from it leaves its finish.
+        "CREATE VIEW IF NOT EXISTS workflow_order AS "
+        "SELECT source,CASE WHEN target GLOB 'group-*' THEN target||'-start' ELSE target END "
+        "AS target FROM dependencies UNION ALL "
+        "SELECT 'group-'||id||'-start','group-'||id FROM groups UNION ALL "
+        "SELECT 'group-'||parent_id||'-start','group-'||group_id||'-start' "
+        "FROM group_settings WHERE parent_id IS NOT NULL UNION ALL "
+        "SELECT 'group-'||group_id,'group-'||parent_id FROM group_settings "
+        "WHERE parent_id IS NOT NULL UNION ALL "
+        "SELECT 'group-'||group_id||'-start','action-'||id FROM actions "
+        "WHERE group_id IS NOT NULL UNION ALL "
+        "SELECT 'action-'||id,'group-'||group_id FROM actions WHERE group_id IS NOT NULL;"
+        "PRAGMA user_version=4; COMMIT;");
 }
 void planner_close(Planner *p) {
     if (p->db)
@@ -364,7 +380,76 @@ static int log_progress(Planner *p, const cJSON *o, int id, int *saved_id) {
     *saved_id = id ? id : (int)sqlite3_last_insert_rowid(p->db);
     return 1;
 }
+// Node keys match the stable diagram identifiers, including goals shown as preparation goals.
+static const char *dependency_endpoint(Planner *p, const cJSON *input, const char *field) {
+    const char *key = string_field(p, input, field, 32, 1);
+    if (!key)
+        return NULL;
+    const char *prefixes[] = {"group-", "action-", "goal-", "condition-"};
+    const char *tables[] = {"groups", "actions", "goals", "conditions"};
+    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
+        size_t length = strlen(prefixes[i]);
+        if (strncmp(key, prefixes[i], length) != 0)
+            continue;
+        const char *digits = key + length;
+        if (*digits < '1' || *digits > '9')
+            break;
+        char *end;
+        long id = strtol(digits, &end, 10);
+        if (*end || id > INT_MAX)
+            break;
+        return exists(p, tables[i], (int)id) ? key : NULL;
+    }
+    fail(p, 400, "无效的图示节点");
+    return NULL;
+}
+static int valid_workflow_order(Planner *p, int new_edge) {
+    // Only the new edge can introduce a cycle, unless a group or action was moved.
+    sqlite3_stmt *s = prepare(
+        p, "WITH RECURSIVE reachable(origin,node) AS ("
+           "SELECT source,CASE WHEN target GLOB 'group-*' THEN target||'-start' ELSE target END "
+           "FROM dependencies WHERE ?1=0 OR id=?1 UNION "
+           "SELECT r.origin,w.target FROM reachable r JOIN workflow_order w ON w.source=r.node) "
+           "SELECT 1 FROM reachable WHERE origin=node LIMIT 1");
+    if (!s)
+        return 0;
+    sqlite3_bind_int(s, 1, new_edge);
+    int rc = sqlite3_step(s);
+    sqlite3_finalize(s);
+    if (rc == SQLITE_ROW)
+        return fail(p, 400, "这项修改会形成循环前置关系");
+    return rc == SQLITE_DONE || sql_error(p);
+}
+static int change_dependency(Planner *p, const cJSON *input, int removing, int *saved_id) {
+    const char *source = dependency_endpoint(p, input, "from");
+    if (!source)
+        return 0;
+    const char *target = dependency_endpoint(p, input, "to");
+    if (!target)
+        return 0;
+    if (!strcmp(source, target))
+        return fail(p, 400, "不能连接节点自身");
+    sqlite3_stmt *s =
+        prepare(p, removing ? "DELETE FROM dependencies WHERE source=? AND target=? RETURNING id"
+                            : "INSERT INTO dependencies(source,target) VALUES(?,?) "
+                              "ON CONFLICT(source,target) DO NOTHING RETURNING id");
+    if (!s)
+        return 0;
+    bind_string(s, 1, source);
+    bind_string(s, 2, target);
+    int rc = sqlite3_step(s);
+    if (rc != SQLITE_ROW) {
+        sqlite3_finalize(s);
+        if (rc != SQLITE_DONE)
+            return sql_error(p);
+        return removing ? fail(p, 404, "连线不存在") : fail(p, 409, "这条连线已经存在");
+    }
+    *saved_id = sqlite3_column_int(s, 0);
+    return finish(p, s) && (removing || valid_workflow_order(p, *saved_id));
+}
 static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
+    if (!strcmp(op, "dependency.save") || !strcmp(op, "dependency.remove"))
+        return change_dependency(p, o, !strcmp(op, "dependency.remove"), saved_id);
     int id = 0, group = 0, goal = 0, prep = 0;
     if (!optional_id(p, o, "id", &id))
         return 0;
@@ -487,10 +572,13 @@ static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
         id = (int)sqlite3_last_insert_rowid(p->db);
     *saved_id = id;
     if (is_action)
-        return save_target(p, id, o) && set_links(p, id, ids, 0);
+        return save_target(p, id, o) && set_links(p, id, ids, 0) &&
+               (!item(o, "id") || valid_workflow_order(p, 0));
     int group_settings =
         is_group && (item(o, "parentId") || item(o, "weightPercent") || (item(o, "id") && ids));
     if (group_settings && !save_group_settings(p, id, o))
+        return 0;
+    if (is_group && item(o, "id") && item(o, "parentId") && !valid_workflow_order(p, 0))
         return 0;
     if (is_group && item(o, "count")) {
         int count = item(o, "count")->valueint;
@@ -515,7 +603,8 @@ static int fields_valid(const cJSON *o, const char *op) {
         : strcmp(op, "group.save") == 0  ? "|id|title|month|count|goalIds|parentId|weightPercent|"
         : strcmp(op, "action.save") == 0 ? "|id|title|month|groupId|goalIds|targetAmount|unit|"
         : strcmp(op, "action.log") == 0  ? "|id|actionId|date|amount|requestKey|"
-        : strcmp(op, "action.complete") == 0 ? "|id|done|"
+        : strcmp(op, "action.complete") == 0                                   ? "|id|done|"
+        : (!strcmp(op, "dependency.save") || !strcmp(op, "dependency.remove")) ? "|from|to|"
         : strcmp(op, "condition.save") == 0
             ? "|id|title|month|goalId|preparationGoalId|status|result|"
             : "";
@@ -614,7 +703,8 @@ cJSON *planner_snapshot(Planner *p) {
     p->status = 200;
     if (!exec_sql(p, "BEGIN"))
         return NULL;
-    const char *keys[] = {"goals", "groups", "actions", "links", "conditions", "entries"};
+    const char *keys[] = {"goals",      "groups",  "actions",     "links",
+                          "conditions", "entries", "dependencies"};
     const char *queries[] = {
         "WITH owned AS (SELECT a.id AS action_id,o.goal_id,o.owner_id,a.done FROM goal_owners o "
         "JOIN action_progress a ON a.group_id=o.child),"
@@ -649,7 +739,8 @@ cJSON *planner_snapshot(Planner *p) {
         "SELECT id,title,month,goal_id AS goalId,status,result,preparation_goal_id AS "
         "preparationGoalId "
         "FROM conditions ORDER BY month,id",
-        "SELECT id,action_id AS actionId,date,amount FROM progress_entries ORDER BY date,id"};
+        "SELECT id,action_id AS actionId,date,amount FROM progress_entries ORDER BY date,id",
+        "SELECT source AS [from],target AS [to] FROM dependencies ORDER BY id"};
     cJSON *root = cJSON_CreateObject();
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         cJSON *rows = query_rows(p, queries[i]);

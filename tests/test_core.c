@@ -144,6 +144,13 @@ int main(void) {
     command(&p, "group.save",
             "{\"title\":\"回滚组\",\"month\":\"2026-10\",\"count\":2,\"goalIds\":[1]}", 0);
     CHECK(count(&p, "groups") == 1);
+    // Action 1 was moved out of group 1. Action 2 remains inside it.
+    int edge_id = command(&p, "dependency.save", "{\"from\":\"action-1\",\"to\":\"group-1\"}", 1);
+    command(&p, "dependency.save", "{\"from\":\"action-2\",\"to\":\"action-1\"}", 0);
+    CHECK(count(&p, "dependencies") == 1);
+    CHECK(command(&p, "dependency.remove", "{\"from\":\"action-1\",\"to\":\"group-1\"}", 1) ==
+          edge_id);
+    CHECK(count(&p, "dependencies") == 0);
     s = planner_snapshot(&p);
     char *before = cJSON_PrintUnformatted(s);
     cJSON_Delete(s);
