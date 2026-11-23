@@ -13,6 +13,9 @@ export async function loadState(): Promise<State> {
     )
   )
     throw new Error('数据格式异常');
+  // A running v3 server can serve the rebuilt frontend until the next restart.
+  if (body.dependencies === undefined) body.dependencies = [];
+  if (!Array.isArray(body.dependencies)) throw new Error('连线数据格式异常');
   return body as State;
 }
 export function command(op: string, data: object): Promise<{ id: number }> {

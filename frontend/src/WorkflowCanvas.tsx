@@ -12,7 +12,7 @@ import { cardHeight, cardWidth, nodeLabels, type WorkflowGraph } from './workflo
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type NodePositions = Record<string, Point>;
-type Layout = { nodes: NodePositions; baseline: NodePositions; size: Size | null };
+type Layout = { baseline: NodePositions; size: Size | null };
 type Change = { kind: 'node'; key: string; point: Point } | { kind: 'size'; size: Size | null };
 type Gesture = {
   id: number;
@@ -22,7 +22,7 @@ type Gesture = {
   next: Change | null;
 } & ({ kind: 'node'; key: string; offset: Point } | { kind: 'size'; original: Size });
 
-const emptyLayout: Layout = { nodes: {}, baseline: {}, size: null };
+const emptyLayout: Layout = { baseline: {}, size: null };
 const wireGutter = 36;
 const directions: Record<string, Point | undefined> = {
   ArrowLeft: { x: -1, y: 0 },
@@ -30,7 +30,7 @@ const directions: Record<string, Point | undefined> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 },
 };
-const edgeKinds = ['group', 'action', 'condition'] as const;
+const edgeKinds = ['group', 'action', 'condition', 'dependency'] as const;
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
@@ -65,7 +65,7 @@ function readLayout(storageKey: string): Layout {
     finite(s.height)
       ? { width: s.width, height: s.height }
       : null;
-  return { nodes, baseline, size };
+  return { baseline, size };
 }
 
 function initialLayout(key: string) {
@@ -95,6 +95,10 @@ function edgePath(a: Point, b: Point) {
 }
 
 interface CanvasProps {
+  busy: boolean;
+  expanded: ReadonlySet<number>;
+  groupNames: ReadonlyMap<number, string>;
+  onLink: (from: string, to: string) => Promise<boolean>;
   graph: WorkflowGraph;
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
@@ -116,6 +120,10 @@ function Canvas({
   onSelect,
   onOpenGroup,
   onGroupDetails,
+  busy,
+  expanded,
+  groupNames,
+  onLink,
 }: Omit<CanvasProps, 'scopeKey'> & { storageKey: string }) {
   const marker = useId();
   const frame = useRef<HTMLDivElement>(null);
@@ -125,6 +133,11 @@ function Canvas({
   const animation = useRef(0);
   const suppressClick = useRef(false);
   const [layout, setLayout] = useState(() => initialLayout(storageKey));
+  // A null draft selects the computed native position, even if a saved override exists.
+  const [draft, setDraft] = useState<Record<string, Point | null>>({});
+  const [choosingDirection, setChoosingDirection] = useState(false);
+  const [link, setLink] = useState<{ key: string; direction: 'out' | 'in' } | null>(null);
+  const [cursor, setCursor] = useState<Point | null>(null);
   const pendingGroup = useRef<{ id: number; timer: number } | null>(null);
   const [preview, setPreview] = useState<Change | null>(null);
   const [menuKey, setMenuKey] = useState<string | null>(null);
@@ -153,32 +166,49 @@ function Canvas({
     change:
       | Change
       | 'restore'
+      | 'native'
       | 'setBaseline'
       | { kind: 'restoreNode'; key: string }
-      | { kind: 'setNodeBaseline'; key: string; point: Point },
+      | { kind: 'setNodeBaseline'; key: string },
   ) {
-    const apply = (current: Layout): Layout => {
-      if (change === 'restore') return { ...current, nodes: current.baseline };
-      if (change === 'setBaseline') {
-        const nodes = { ...current.nodes };
-        for (const [key, p] of graph.positions) nodes[key] ??= { x: p.x, y: p.y };
-        return { ...current, nodes, baseline: nodes };
+    if (change === 'restore') {
+      setDraft({});
+      return;
+    }
+    if (change === 'native') {
+      setDraft(Object.fromEntries(Object.keys(layout.baseline).map((key) => [key, null])));
+      return;
+    }
+    if (typeof change !== 'string' && change.kind === 'node') {
+      setDraft((current) => ({ ...current, [change.key]: change.point }));
+      return;
+    }
+    if (typeof change !== 'string' && change.kind === 'restoreNode') {
+      setDraft((current) => {
+        const next = { ...current };
+        delete next[change.key];
+        return next;
+      });
+      return;
+    }
+    const current = storageFailed ? layout : initialLayout(storageKey);
+    const next = { ...current, baseline: { ...current.baseline } };
+    if (change === 'setBaseline' || change.kind === 'setNodeBaseline') {
+      const updates =
+        change === 'setBaseline'
+          ? Object.entries(draft)
+          : Object.entries(draft).filter(([key]) => key === change.key);
+      for (const [key, point] of updates) {
+        if (point) next.baseline[key] = point;
+        else delete next.baseline[key];
       }
-      if (change.kind === 'size') return { ...current, size: change.size };
-      if (change.kind === 'setNodeBaseline')
-        return { ...current, baseline: { ...current.baseline, [change.key]: change.point } };
-      if (change.kind === 'restoreNode') {
-        const nodes = { ...current.nodes };
-        if (current.baseline[change.key]) nodes[change.key] = current.baseline[change.key];
-        else delete nodes[change.key]; // Use the chronological position until a baseline is chosen.
-        return { ...current, nodes };
-      }
-      return { ...current, nodes: { ...current.nodes, [change.key]: change.point } };
-    };
-    // Merge the single changed item with the current browser copy (other tabs may edit too).
-    let next = apply(layout);
+      setDraft((previous) => {
+        const remaining = { ...previous };
+        for (const [key] of updates) delete remaining[key];
+        return remaining;
+      });
+    } else next.size = change.size;
     try {
-      if (!storageFailed) next = apply(initialLayout(storageKey));
       localStorage.setItem(storageKey, JSON.stringify(next));
       setStorageFailed(false);
     } catch {
@@ -193,15 +223,14 @@ function Canvas({
   let height = graph.height;
   for (const [key, auto] of graph.positions) {
     const p =
-      preview?.kind === 'node' && preview.key === key ? preview.point : (layout.nodes[key] ?? auto);
+      preview?.kind === 'node' && preview.key === key
+        ? preview.point
+        : ((key in draft ? draft[key] : layout.baseline[key]) ?? auto);
     positions.set(key, { node: auto.node, x: p.x, y: p.y });
     width = Math.max(width, p.x + cardWidth + 70);
     height = Math.max(height, p.y + cardHeight + 70);
   }
-  const dirty = [...positions].some(([key, point]) => {
-    const base = layout.baseline[key] ?? graph.positions.get(key);
-    return base && (base.x !== point.x || base.y !== point.y);
-  });
+  const dirty = Object.keys(draft).length > 0;
   const neighbors = new Set<string>();
   for (const edge of graph.edges) {
     if (edge.from === selectedKey) neighbors.add(edge.to);
@@ -285,6 +314,10 @@ function Canvas({
     }
   }
   function move(e: PointerEvent<HTMLDivElement>) {
+    if (link && map.current) {
+      const bounds = map.current.getBoundingClientRect();
+      setCursor({ x: e.clientX - bounds.left, y: e.clientY - bounds.top });
+    }
     const g = gesture.current;
     if (!g || e.pointerId !== g.id) return;
     g.cursor = { x: e.clientX, y: e.clientY };
@@ -354,8 +387,33 @@ function Canvas({
     menu.current?.querySelector('button')?.focus({ preventScroll: true });
     setMenuKey(null);
   }
+  function openMenu(key: string) {
+    window.clearTimeout(pendingGroup.current?.timer);
+    pendingGroup.current = null;
+    setChoosingDirection(false);
+    setMenuKey(key);
+    onSelect(key);
+  }
+  const anchor = link && positions.get(link.key);
+  function previewPath() {
+    if (!link || !anchor || !cursor) return undefined;
+    const out = link.direction === 'out';
+    const x = anchor.x + (out ? cardWidth : 0),
+      y = anchor.y + cardHeight / 2;
+    return out
+      ? `M ${x} ${y} Q ${x + 36} ${y} ${cursor.x} ${cursor.y}`
+      : `M ${cursor.x} ${cursor.y} Q ${x - 36} ${y} ${x} ${y}`;
+  }
   return (
     <>
+      {link && anchor && (
+        <div className="workflow-connect" role="status">
+          {link.direction === 'out' ? '选择后置节点' : '选择前置节点'} · {anchor.node.title}
+          <button className="text-button" onClick={() => setLink(null)}>
+            取消连线
+          </button>
+        </div>
+      )}
       <div
         className="workflow-frame"
         ref={frame}
@@ -364,6 +422,9 @@ function Canvas({
         onPointerUp={(e) => finish(e, false)}
         onPointerCancel={(e) => finish(e, true)}
         onLostPointerCapture={(e) => finish(e, true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setLink(null);
+        }}
       >
         <div
           ref={scroller}
@@ -408,6 +469,13 @@ function Canvas({
                     </marker>
                   ))}
                 </defs>
+                {link && cursor && (
+                  <path
+                    className="workflow-edge dependency pending"
+                    d={previewPath()}
+                    markerEnd={'url(#' + marker + 'dependency)'}
+                  />
+                )}
                 {graph.edges.map((edge) => {
                   const a = positions.get(edge.from),
                     b = positions.get(edge.to);
@@ -445,11 +513,35 @@ function Canvas({
                       data-workflow-node={key}
                       className={`workflow-node ${node.kind}${selectedKey && selectedKey !== key && !neighbors.has(key) ? ' workflow-muted' : ''}${dragging ? ' is-dragging' : ''}`}
                       aria-pressed={selectedKey === key}
+                      aria-expanded={node.kind === 'group' ? expanded.has(node.id) : undefined}
                       aria-label={`${nodeLabels[node.kind]} ${node.title} · ${node.month} · ${node.status}`}
                       style={{ left: p.x, top: p.y, width: cardWidth, height: cardHeight }}
-                      onPointerDown={(e) => begin(e, key)}
+                      onPointerDown={(e) => {
+                        if (!link) begin(e, key);
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setLink(null);
+                        openMenu(key);
+                        requestAnimationFrame(() =>
+                          menu.current
+                            ?.querySelector<HTMLButtonElement>('.workflow-node-options button')
+                            ?.focus({ preventScroll: true }),
+                        );
+                      }}
                       onKeyDown={(e) => keyMove(e, key)}
-                      onClick={(e) => {
+                      onClick={async (e) => {
+                        if (link) {
+                          if (key !== link.key && !busy) {
+                            if (
+                              await (link.direction === 'out'
+                                ? onLink(link.key, key)
+                                : onLink(key, link.key))
+                            )
+                              setLink(null);
+                          }
+                          return;
+                        }
                         if (!e.detail || !suppressClick.current) {
                           if (node.kind === 'group' && onOpenGroup)
                             activateGroup(node.id, e.detail === 0);
@@ -459,7 +551,20 @@ function Canvas({
                       }}
                     >
                       <span className="workflow-type">
-                        {nodeLabels[node.kind]} <time dateTime={node.month}>{node.month}</time>
+                        <span
+                          title={
+                            'parentId' in node && node.parentId !== null
+                              ? groupNames.get(node.parentId)
+                              : undefined
+                          }
+                        >
+                          {node.kind === 'group' && (expanded.has(node.id) ? '▾ ' : '▸ ')}
+                          {nodeLabels[node.kind]}
+                          {'parentId' in node &&
+                            node.parentId !== null &&
+                            ' · ' + groupNames.get(node.parentId)}
+                        </span>
+                        <time dateTime={node.month}>{node.month}</time>
                       </span>
                       <strong title={node.title}>{node.title}</strong>
                       <span className="workflow-status">{node.status}</span>
@@ -483,13 +588,13 @@ function Canvas({
                       <button
                         type="button"
                         className="workflow-menu-toggle"
-                        title="节点布局"
-                        aria-label={`${node.title}布局选项`}
+                        title="节点选项"
+                        aria-label={`${node.title}节点选项`}
                         aria-expanded={menuKey === key}
                         onClick={() => {
-                          window.clearTimeout(pendingGroup.current?.timer);
-                          pendingGroup.current = null;
-                          setMenuKey(menuKey === key ? null : key);
+                          setLink(null);
+                          if (menuKey === key) closeNodeMenu();
+                          else openMenu(key);
                         }}
                       >
                         ⋯
@@ -498,13 +603,53 @@ function Canvas({
                         <div
                           className="workflow-node-options"
                           role="group"
-                          aria-label={`${node.title}的位置`}
+                          aria-label={`${node.title}的操作`}
                         >
+                          {node.kind === 'group' && (
+                            <>
+                              <button
+                                onClick={() => {
+                                  closeNodeMenu();
+                                  onOpenGroup?.(node.id);
+                                }}
+                              >
+                                {expanded.has(node.id) ? '收起任务组' : '展开任务组'}
+                              </button>
+                              <button
+                                onClick={() => {
+                                  closeNodeMenu();
+                                  onGroupDetails?.(node.id);
+                                }}
+                              >
+                                任务组详情
+                              </button>
+                            </>
+                          )}
+                          <button
+                            disabled={busy}
+                            aria-expanded={choosingDirection}
+                            onClick={() => setChoosingDirection(!choosingDirection)}
+                          >
+                            连线
+                          </button>
+                          {choosingDirection &&
+                            (['out', 'in'] as const).map((direction) => (
+                              <button
+                                key={direction}
+                                onClick={() => {
+                                  setLink({ key, direction });
+                                  setCursor(null);
+                                  closeNodeMenu();
+                                }}
+                              >
+                                {direction === 'out' ? '正向（指向后置）' : '逆向（来自前置）'}
+                              </button>
+                            ))}
                           <button
                             type="button"
                             title="保存此节点的位置"
                             onClick={() => {
-                              save({ kind: 'setNodeBaseline', key, point: { x: p.x, y: p.y } });
+                              save({ kind: 'setNodeBaseline', key });
                               closeNodeMenu();
                             }}
                           >
@@ -572,6 +717,9 @@ function Canvas({
           onClick={() => save('restore')}
         >
           恢复
+        </button>
+        <button className="text-button" disabled={!positions.size} onClick={() => save('native')}>
+          恢复原生排列
         </button>
         <button
           className="text-button"

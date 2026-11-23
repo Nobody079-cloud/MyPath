@@ -394,14 +394,18 @@ test('overview folds 15 nested actions into one group and distinguishes click an
   expect((await canvasPosition(group)).y).toBeGreaterThan(beforeDrag.y);
   await expect(page).toHaveURL(/#workflow$/);
   await group.click();
-  await expect(page).toHaveURL(new RegExp(`#groups/${groupId}$`));
-  const inner = page.getByRole('region', { name: '组内关系图' });
-  await expect(inner.locator('[data-workflow-node^="action-"]')).toHaveCount(14);
-  await expect(inner.locator(childSelector)).toHaveCount(1);
-  await inner.locator(childSelector).click();
-  await expect(page).toHaveURL(new RegExp(`#groups/${childId}$`));
-  await expect(inner.locator('[data-workflow-node^="action-"]')).toHaveCount(1);
-  await page.goto('/#workflow');
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(page).toHaveURL(/#workflow$/);
+  await expect(
+    graph.locator('[data-workflow-node^="action-"]').filter({ hasText: /十五项研究计划 · \d/ }),
+  ).toHaveCount(14);
+  await graph.locator(childSelector).click({ button: 'right' });
+  await graph.getByRole('button', { name: '展开任务组', exact: true }).click();
+  await expect(
+    graph.locator('[data-workflow-node^="action-"]').filter({ hasText: '论文核查 · 1' }),
+  ).toHaveCount(1);
+  await group.click();
+  await expect(graph.locator(childSelector)).toHaveCount(0);
   await group.dblclick();
   await expect(page).toHaveURL(new RegExp(`#groups/${groupId}/details$`));
 });
@@ -453,7 +457,7 @@ test('move a card across months, follow its edge, resize, reload and reset the c
 
   await page.reload();
   await expect(card).toBeVisible();
-  expect(await canvasPosition(card)).toEqual(moved);
+  expect(await canvasPosition(card)).toEqual(origin);
   const restoredSize = await visibleBox(frame);
   expect(restoredSize.width).toBeCloseTo(resized.width);
   expect(restoredSize.height).toBeCloseTo(resized.height);
@@ -465,6 +469,7 @@ test('move a card across months, follow its edge, resize, reload and reset the c
     ]),
     links: expect.arrayContaining([{ actionId: action, goalId: goal }]),
   });
+  await card.press('ArrowDown');
   await reset.click();
   await expect.poll(() => canvasPosition(card)).toEqual(origin);
   await expect(path).toHaveAttribute('d', originalPath ?? '');

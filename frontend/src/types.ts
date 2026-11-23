@@ -49,6 +49,7 @@ export interface State {
   groups: Group[];
   actions: Action[];
   entries: ProgressEntry[];
+  dependencies: { from: string; to: string }[];
   links: { actionId: number; goalId: number }[];
   conditions: Condition[];
 }

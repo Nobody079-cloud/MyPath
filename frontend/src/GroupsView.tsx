@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import type { Action, Group, State } from './types';
-import { Workflow } from './Workflow';
+import { Workflow, type WorkflowProps } from './Workflow';
 import './groups.css';
 
 interface GroupsViewProps {
@@ -8,6 +8,7 @@ interface GroupsViewProps {
   groupId: number | null;
   details: boolean;
   busy: boolean;
+  onDependency: WorkflowProps['onDependency'];
   onEdit: (group: Group) => void;
   onCreate: (kind: 'action' | 'group', parent: Group | null) => void;
   renderAction: (action: Action) => ReactNode;
@@ -54,6 +55,7 @@ export function GroupsView({
   onEdit,
   onCreate,
   renderAction,
+  onDependency,
 }: GroupsViewProps) {
   const byId = new Map(state.groups.map((group) => [group.id, group]));
   if (groupId === null)
@@ -190,7 +192,13 @@ export function GroupsView({
             )}
           </section>
           {(children.length > 0 || members.length > 0) && (
-            <Workflow state={state} groupId={groupId} />
+            <Workflow
+              key={groupId}
+              state={state}
+              groupId={groupId}
+              busy={busy}
+              onDependency={onDependency}
+            />
           )}
         </>
       )}

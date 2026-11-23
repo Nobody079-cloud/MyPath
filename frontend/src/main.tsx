@@ -28,7 +28,15 @@ function readRoute() {
   return { section, groupId: null, details: false };
 }
 const statuses = { waiting: '等待结果', met: '条件已满足', unmet: '条件未满足' };
-const empty: State = { goals: [], groups: [], actions: [], entries: [], links: [], conditions: [] };
+const empty: State = {
+  goals: [],
+  groups: [],
+  actions: [],
+  entries: [],
+  links: [],
+  conditions: [],
+  dependencies: [],
+};
 const monthName = (month: string) => `${Number(month.slice(5))} 月`;
 function Meter({ progress }: { progress: Progress }) {
   const percent = progress.percent;
@@ -270,6 +278,9 @@ function App() {
     } finally {
       setBusy(false);
     }
+  }
+  function changeDependency(from: string, to: string, operation: 'save' | 'remove') {
+    return mutate('dependency.' + operation, { from, to });
   }
   async function save(d: Draft) {
     const common = { ...(d.id ? { id: d.id } : {}), title: d.title.trim(), month: d.month || null };
@@ -873,6 +884,7 @@ function App() {
             </>
           ) : section === 'groups' ? (
             <GroupsView
+              onDependency={changeDependency}
               state={state}
               groupId={route.groupId}
               details={route.details}
@@ -907,7 +919,7 @@ function App() {
                   图示 <span>Workflow</span>
                 </h2>
               </div>
-              <Workflow state={state} />
+              <Workflow state={state} busy={busy} onDependency={changeDependency} />
             </section>
           )}
         </div>
