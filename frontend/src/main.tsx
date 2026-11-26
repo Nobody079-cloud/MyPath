@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { command, loadState } from './api';
 import type { Action, Condition, Draft, Goal, Group, Kind, Progress, State } from './types';
 import './style.css';
+import { Appearance } from './Appearance';
 import { planningRelations } from './planningRelations';
 import { GroupsView } from './GroupsView';
 import { GoalsView } from './GoalsView';
@@ -593,6 +594,7 @@ function App() {
             <span className="save-status" role="status">
               {pending ? '正在处理…' : notice || (loaded ? '数据已读取' : '正在读取…')}
             </span>
+            <Appearance />
             <button className="text-button" onClick={() => void reload()} disabled={pending}>
               刷新
             </button>

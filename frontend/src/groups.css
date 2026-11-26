@@ -18,7 +18,7 @@
 .groups-section h3,
 .groups-details h3 {
   margin: 0;
-  color: #293f34;
+  color: var(--fg);
   overflow-wrap: anywhere;
 }
 .groups-heading h2 {
@@ -30,12 +30,12 @@
 .groups-empty,
 .groups-details dt,
 .groups-goals time {
-  color: #52665a;
+  color: var(--muted);
   font-size: 13px;
 }
 .groups-path {
   margin: 0 0 14px;
-  color: #53685b;
+  color: var(--muted);
   font-size: 13px;
 }
 .groups-path a:hover,
@@ -44,17 +44,17 @@
   text-decoration: underline;
 }
 .groups-tabs {
-  border-bottom: 1px solid #d8e1d5;
+  border-bottom: 1px solid var(--border);
   margin: 10px 0 20px;
   gap: 20px;
 }
 .groups-tabs a {
   padding: 10px 1px;
-  color: #566b60;
+  color: var(--muted);
 }
 .groups-tabs [aria-current='page'] {
-  color: #285547;
-  border-bottom: 2px solid #477560;
+  color: var(--accent);
+  border-bottom: 2px solid var(--accent);
   font-weight: 600;
 }
 .groups-list,
@@ -64,8 +64,8 @@
   margin: 14px 0;
   padding: 0;
   border-radius: 8px;
-  border: 1px solid #dce5d5;
-  background: #fff;
+  border: 1px solid var(--border);
+  background: var(--surface);
 }
 .groups-list {
   list-style: none;
@@ -78,14 +78,14 @@
   padding: 14px 16px;
 }
 .groups-list > li + li {
-  border-top: 1px solid #e4eadf;
+  border-top: 1px solid var(--border);
 }
 .group-title-link {
   font-weight: 650;
   overflow-wrap: anywhere;
 }
 .groups-link {
-  color: #315f49;
+  color: var(--accent);
   font-size: 13px;
 }
 .groups-list p {
@@ -123,7 +123,7 @@
   height: 6px;
 }
 .groups-details small {
-  color: #52665a;
+  color: var(--muted);
   margin-left: 5px;
 }
 .groups-goals {

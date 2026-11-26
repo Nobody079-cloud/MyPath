@@ -11,19 +11,19 @@
 .goal-filters .switch button {
   min-height: 34px;
   font-size: 12px;
-  color: #536a54;
+  color: var(--muted);
 }
 .goal-filters label,
 .goal-completion-rule {
   font-size: 12px;
-  color: #596e5c;
+  color: var(--muted);
 }
 .goal-filters select {
   padding: 7px 10px;
-  border: 1px solid #dce5d5;
+  border: 1px solid var(--border);
   border-radius: 5px;
-  background: #fff;
-  color: #405b47;
+  background: var(--surface);
+  color: var(--fg);
   font: inherit;
 }
 .goal-completion-rule {
@@ -34,7 +34,7 @@
   margin-top: 26px;
 }
 .goal-year > h3 {
-  border-bottom: 1px solid #dce5d5;
+  border-bottom: 1px solid var(--border);
   padding-bottom: 9px;
   font-size: 16px;
   font-weight: 600;
@@ -50,8 +50,8 @@
 .goal-year-list > li {
   min-width: 0;
   overflow: hidden;
-  background: #fff;
-  border: 1px solid #dce5d5;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 8px;
 }
 .goal-year-list .goal-card {
@@ -61,20 +61,20 @@
 }
 .goal-item-status {
   padding: 9px 19px;
-  background: #eef1eb;
-  color: #576b5b;
+  background: var(--surface-alt);
+  color: var(--muted);
   font-size: 11px;
   font-weight: 600;
 }
 .goal-item-status.complete {
-  color: #385b42;
-  background: #e2efdf;
+  color: var(--success);
+  background: var(--success-bg);
 }
 .goal-list-empty {
   margin-top: 24px;
   padding: 28px 18px;
-  border: 1px dashed #cbd8c7;
+  border: 1px dashed var(--border);
   border-radius: 8px;
   text-align: center;
-  color: #5b725c;
+  color: var(--muted);
 }
