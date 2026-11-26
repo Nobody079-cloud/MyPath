@@ -5,7 +5,7 @@ LDLIBS = -lsqlite3 -lpthread -lm
 CORE = src/planner.c build/cjson.o
 HTTP_FLAGS = -DNO_SSL -DNO_CGI -DNO_CACHING -DUSE_SERVER_STATS=0
 
-.PHONY: all test test-core test-api test-ui check format build-ui run
+.PHONY: all test test-core test-api test-ui check format build-ui run review
 all: build/planner build/server
 build:
 	mkdir -p build
@@ -30,6 +30,7 @@ test-ui: all
 check:
 	cd frontend && npm run check
 	python3 tests/test_docs.py
+	python3 tests/test_review.py
 format:
 	cd frontend && npm run format
 build-ui:
@@ -37,3 +38,6 @@ build-ui:
 test: test-core test-api check build-ui test-ui
 run: all build-ui
 	./build/server data/planner.sqlite 8765 frontend/dist
+
+review:
+	@python3 scripts/review.py

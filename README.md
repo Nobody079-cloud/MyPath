@@ -46,6 +46,20 @@ make test
 
 `make test` 运行 C 核心测试（ASan／UBSan）、HTTP／CLI 集成测试、C 格式及文档／配置校验、TypeScript 与 Prettier 检查、生产构建和 Playwright 浏览器测试。集成测试使用临时数据库；浏览器测试端口为 18765 与 18766。沙箱环境须允许本机监听及浏览器进程。截图输出到 `build/mvp-desktop.png` 与 `build/mvp-mobile.png`。
 
+## 提交前审核（Code review）
+
+先用 `git add` 暂存这次准备提交的文件，再从项目根目录运行：
+
+```sh
+REVIEW_GOAL='空目标显示 0%，完成四项中的一项显示 25%' make review
+```
+
+`REVIEW_GOAL` 可省略。命令把验收标准和暂存差异发送给 DeepSeek。二进制文件仅显示变更摘要。CLI 在独立临时目录以只读权限运行。发送前用 `git diff --cached` 检查范围和内容。脚本遇到 `data/`、常见数据库或密钥文件名时会停止；文件名筛查无法识别写在源码里的秘密。
+
+需要能执行 headless 任务的 DeepSeek Harness 及其模型凭据。脚本优先使用 `DSH_BIN` 指定的可执行文件绝对路径，然后查找 `PATH` 中的 `dsh`，在 macOS 上也可使用安装在“应用程序”中的 DeepSeek Harness 自带的 CLI。如果环境中没有 `DEEPSEEK_API_KEY`，命令通过临时配置启用 Harness 自带的凭据服务，由 CLI 使用已登录的 DeepSeek 账号和 deepseek-flash 模型。认证配置见 [DeepSeek 官方 headless 说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.zh.md)。
+
+读取终端报告，核实每条意见。修复后重新暂存并审核最终版本，运行 `make test` 后提交。命令返回 0 表示已输出报告或暂存区为空。CLI 出错、超过五分钟或报告为空时返回非零并提示“审核未完成”。`make test` 对审核入口使用离线测试替身。
+
 ## 开发入口（Development）
 
 - `src/planner.h`、`src/planner.c`：业务命令、验证、事务、SQLite 数据访问与统一进度计算。核心不依赖 HTTP 或终端对象。
