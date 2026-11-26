@@ -52,7 +52,6 @@ make test
 - `src/cli.c`：精简 CLI；`src/server.c`：CivetWeb HTTP 适配器。
 - `frontend/src/main.tsx`：时间轴、表单、任务和条件界面；`frontend/src/api.ts`：通信。
 - `tests/` 与 `frontend/tests/`：核心、接口、持久化、文档、浏览器回归用例。
-- [接口和实现约定](docs/MVP_IMPLEMENTATION.md)、[MVP 第一版 C 语言教学方案](docs/MVP_V1_C_TEACHING_PLAN.md)。
 
 前端开发可分别运行 `./build/server data/planner.sqlite 8765 frontend/dist` 和 `npm --prefix frontend run dev`；Vite 仅代理 `/api` 到 C 服务，不计算业务进度。先执行一次 `make all build-ui`。
 

@@ -70,7 +70,11 @@ class ValidationTests(unittest.TestCase):
             for link in re.findall(r'\]\(([^)]+)\)', text):
                 if '://' not in link and not link.startswith('#'):
                     target = (path.parent / link.split('#')[0]).resolve()
-                    if not target.exists() and 'docs' in target.parts:
+                    if path == ROOT / 'README.md':
+                        tracked = subprocess.run(['git', 'ls-files', '--error-unmatch', '--',
+                                                  target.relative_to(ROOT)], cwd=ROOT, capture_output=True)
+                        self.assertEqual(tracked.returncode, 0, f'Untracked README link: {link}')
+                    elif not target.exists() and 'docs' in target.parts:
                         continue  # Existing user policy intentionally excludes local docs from Git.
                     self.assertTrue(target.exists(), (path.name, link))
 
