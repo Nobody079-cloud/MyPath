@@ -60,7 +60,8 @@ class ValidationTests(unittest.TestCase):
         self.assertTrue(all(line.endswith(': unset') for line in attributes.stdout.splitlines()))
 
     def test_markdown_links_and_structure(self):
-        files = [ROOT / 'README.md', ROOT / 'vendor/README.md']
+        readmes = [ROOT / 'README.md', ROOT / 'README.en.md']
+        files = [*readmes, ROOT / 'vendor/README.md']
         files += [p for p in (ROOT / 'docs').glob('*.md')
                   if p.name.startswith('MVP') or p.name == 'PRODUCT_PLAN.md']
         for path in files:
@@ -70,7 +71,7 @@ class ValidationTests(unittest.TestCase):
             for link in re.findall(r'\]\(([^)]+)\)', text):
                 if '://' not in link and not link.startswith('#'):
                     target = (path.parent / link.split('#')[0]).resolve()
-                    if path == ROOT / 'README.md':
+                    if path in readmes:
                         tracked = subprocess.run(['git', 'ls-files', '--error-unmatch', '--',
                                                   target.relative_to(ROOT)], cwd=ROOT, capture_output=True)
                         self.assertEqual(tracked.returncode, 0, f'Untracked README link: {link}')

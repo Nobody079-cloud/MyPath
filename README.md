@@ -1,5 +1,7 @@
 # My Path · 学生规划 MVP
 
+[English](README.en.md)
+
 把目标、任务组、具体行动和等待条件放进年度／月度时间轴。在本机运行，数据保存到 SQLite；C17 核心供 CLI 和 HTTP 接口共同调用，React + TypeScript 提供浏览器界面。
 
 ## 启动（Run）
