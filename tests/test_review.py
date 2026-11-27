@@ -9,6 +9,16 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class CheckoutTests(unittest.TestCase):
+    def test_missing_local_reviewer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shutil.copy(ROOT / 'Makefile', directory)
+            result = subprocess.run(['make', 'review'], cwd=directory, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('缺少本机审核脚本 scripts/review.py', result.stderr)
+
+
+@unittest.skipUnless((ROOT / 'scripts/review.py').is_file(), '本机审核脚本未配置')
 class ReviewTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

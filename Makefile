@@ -40,4 +40,5 @@ run: all build-ui
 	./build/server data/planner.sqlite 8765 frontend/dist
 
 review:
+	@test -f scripts/review.py || { echo '审核未完成：此副本缺少本机审核脚本 scripts/review.py。' >&2; exit 1; }
 	@python3 scripts/review.py

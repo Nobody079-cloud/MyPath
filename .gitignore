@@ -9,3 +9,6 @@
 # Finder metadata and local VS Code workspace settings.
 .DS_Store
 /.vscode/
+
+# Local DeepSeek review command.
+/scripts/review.py
