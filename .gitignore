@@ -1,5 +1,6 @@
 # Existing project files and directories (kept locally).
 /.clang-format
+/.agents/
 /.codex/
 /.prettierignore
 /.prettierrc.json
