@@ -531,7 +531,7 @@ test.describe('homepage actions', () => {
     const month = '2034-04';
     const save = (op: string, data: object) => sendCommand(request, op, data);
     const prep = await save('goal.save', { title: '四月校园计划', month });
-    const second = await save('goal.save', { title: '校园运动目标', month });
+    const second = await save('goal.save', { title: '养成阅读习惯', month });
     const group = await save('group.save', { title: '校园任务', month, count: 1, goalIds: [prep] });
     const regular = await save('action.save', {
       title: '完成四月测验',
@@ -556,33 +556,31 @@ test.describe('homepage actions', () => {
     await focus.getByRole('button', { name: '添加本月行动' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByLabel('安排月份')).toHaveValue(month);
-    await dialog.getByLabel('名称', { exact: true }).fill('Walk for Green');
+    await dialog.getByLabel('名称', { exact: true }).fill('课外阅读');
     await dialog.getByLabel('记录方式').selectOption('cumulative');
     await dialog.getByLabel('累计目标').fill('40');
-    await dialog.getByLabel('单位').fill('分');
+    await dialog.getByLabel('单位').fill('页');
     await dialog.getByLabel('四月校园计划').check();
-    await dialog.getByLabel('校园运动目标').check();
+    await dialog.getByLabel('养成阅读习惯').check();
     await dialog.getByRole('button', { name: '保存行动', exact: true }).click();
     await expect(dialog).not.toBeVisible();
 
-    const walk = focus
-      .locator('[data-testid^="focus-action-"]')
-      .filter({ hasText: 'Walk for Green' });
+    const reading = focus.locator('[data-testid^="focus-action-"]').filter({ hasText: '课外阅读' });
     const add = async (amount: number) => {
-      await walk.getByRole('button', { name: '记进度', exact: true }).click();
-      await walk.getByLabel('本次新增量').fill(String(amount));
-      await walk.getByRole('button', { name: '保存记录', exact: true }).click();
+      await reading.getByRole('button', { name: '记进度', exact: true }).click();
+      await reading.getByLabel('本次新增量').fill(String(amount));
+      await reading.getByRole('button', { name: '保存记录', exact: true }).click();
     };
     await add(12);
-    await expect(walk).toContainText('今日 +12 分');
-    await expect(walk).toContainText('累计 12/40 分');
+    await expect(reading).toContainText('今日 +12 页');
+    await expect(reading).toContainText('累计 12/40 页');
 
     // 00:05 on April 12, but the UTC date is still April 11.
     await page.clock.setFixedTime(new Date('2034-04-11T16:05:00Z'));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    await expect(walk).toContainText('今日 +0 分');
-    await expect(walk).toContainText('累计 12/40 分');
+    await expect(reading).toContainText('今日 +0 页');
+    await expect(reading).toContainText('累计 12/40 页');
     // Simulate a lost response after the real server has already stored the entry.
     await page.route(
       '**/api/command',
@@ -593,13 +591,13 @@ test.describe('homepage actions', () => {
       { times: 1 },
     );
     await add(2);
-    await expect(walk.getByRole('alert')).toBeVisible();
-    await expect(walk.getByLabel('本次新增量')).toHaveValue('2');
-    await walk.getByRole('button', { name: '保存记录', exact: true }).click();
-    await expect(walk).toContainText('今日 +2 分');
+    await expect(reading.getByRole('alert')).toBeVisible();
+    await expect(reading.getByLabel('本次新增量')).toHaveValue('2');
+    await reading.getByRole('button', { name: '保存记录', exact: true }).click();
+    await expect(reading).toContainText('今日 +2 页');
     await add(6);
-    await expect(walk).toContainText('今日 +8 分');
-    await expect(walk).toContainText('累计 20/40 分');
+    await expect(reading).toContainText('今日 +8 页');
+    await expect(reading).toContainText('累计 20/40 页');
     await expect(firstGoal).toContainText('1 / 3');
     await expect(secondGoal).toContainText('0 / 1');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -616,18 +614,18 @@ test.describe('homepage actions', () => {
       .getByRole('button', { name: '校园任务', exact: true })
       .click();
     await expect(ordinary.getByRole('checkbox')).toBeChecked();
-    await expect(walk).toContainText('累计 41/40 分');
-    await expect(walk).toContainText('今日 +29 分');
-    await walk.locator('summary').filter({ hasText: '今日记录' }).click();
-    const records = walk.getByRole('listitem');
+    await expect(reading).toContainText('累计 41/40 页');
+    await expect(reading).toContainText('今日 +29 页');
+    await reading.locator('summary').filter({ hasText: '今日记录' }).click();
+    const records = reading.getByRole('listitem');
     await expect(records).toHaveCount(3);
-    await records.filter({ hasText: '+21 分' }).getByRole('button', { name: '修改' }).click();
-    await walk.getByLabel('本次新增量').fill('1');
-    await walk.getByRole('button', { name: '保存记录', exact: true }).click();
+    await records.filter({ hasText: '+21 页' }).getByRole('button', { name: '修改' }).click();
+    await reading.getByLabel('本次新增量').fill('1');
+    await reading.getByRole('button', { name: '保存记录', exact: true }).click();
     await expect(secondGoal).toContainText('0 / 1');
     await expect(firstGoal).toContainText('1 / 3');
-    await expect(walk.getByRole('button', { name: '记进度', exact: true })).toBeVisible();
-    await expect(walk).toContainText('今日 +9 分');
-    await expect(walk).toContainText('累计 21/40 分');
+    await expect(reading.getByRole('button', { name: '记进度', exact: true })).toBeVisible();
+    await expect(reading).toContainText('今日 +9 页');
+    await expect(reading).toContainText('累计 21/40 页');
   });
 });

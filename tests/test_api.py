@@ -69,7 +69,7 @@ class ApiTests(unittest.TestCase):
 
     def test_01_end_to_end_and_restart(self):
         g1 = self.cmd('goal.save', {'title': '课程准备', 'purpose': '31 项计数', 'month': '2026-10', 'expectedMinutes': 120})['id']
-        g2 = self.cmd('goal.save', {'title': '申请第二专业', 'month': '2027-01'})['id']
+        g2 = self.cmd('goal.save', {'title': '选修课报名', 'month': '2027-01'})['id']
         group = self.cmd('group.save', {'title': '挑战题', 'month': '2026-10', 'count': 30, 'goalIds': [g1, g1, g2]})['id']
         exam = self.cmd('action.save', {'title': '模拟考试', 'month': '2026-11', 'goalIds': [g1]})['id']
         condition = self.cmd('condition.save', {'title': 'GPA 公布', 'goalId': g2, 'preparationGoalId': g1, 'month': '2027-01', 'status': 'waiting'})['id']
@@ -129,39 +129,39 @@ class ApiTests(unittest.TestCase):
 
     def test_03_accumulated_progress(self):
         goals = [self.cmd('goal.save', {'title': title, 'month': '2026-11'})['id']
-                 for title in ['运动', '环保']]
-        form = {'title': 'Walk for Green', 'month': '2026-11', 'goalIds': goals}
-        walk = self.cmd('action.save', {**form, 'targetAmount': 40, 'unit': '分'})['id']
+                 for title in ['课外学习', '养成阅读习惯']]
+        form = {'title': '课外阅读', 'month': '2026-11', 'goalIds': goals}
+        reading_id = self.cmd('action.save', {**form, 'targetAmount': 40, 'unit': '页'})['id']
         plain = self.cmd('action.save', {**form, 'title': '模拟考试'})['id']
 
         def state():
             result = self.request('GET', '/api/state')[1]
-            action = next(a for a in result['actions'] if a['id'] == walk)
+            action = next(a for a in result['actions'] if a['id'] == reading_id)
             linked = [g['completed'] for g in result['goals'] if g['id'] in goals]
-            entries = [e for e in result['entries'] if e['actionId'] == walk]
+            entries = [e for e in result['entries'] if e['actionId'] == reading_id]
             return action, linked, entries
 
         def log(date, amount, **fields):
-            return self.cmd('action.log', {'actionId': walk, 'date': date, 'amount': amount,
+            return self.cmd('action.log', {'actionId': reading_id, 'date': date, 'amount': amount,
                                            **fields})['id']
 
-        self.cmd('action.complete', {'id': walk, 'done': True}, 400)
+        self.cmd('action.complete', {'id': reading_id, 'done': True}, 400)
         self.cmd('action.log', {'actionId': plain, 'date': '2026-11-22', 'amount': 1}, 400)
         for date, amount in [('2026-02-29', 2), ('2026-11-31', 2), ('2026-11-22', 0),
                              ('2026-11-22', -1), ('2026-11-22', 1.5)]:
-            self.cmd('action.log', {'actionId': walk, 'date': date, 'amount': amount}, 400)
+            self.cmd('action.log', {'actionId': reading_id, 'date': date, 'amount': amount}, 400)
         log('2026-11-21', 12)
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
             duplicates = list(pool.map(lambda _: log('2026-11-22', 2, requestKey='once'), range(3)))
         self.assertEqual(len(set(duplicates)), 1)
-        self.cmd('action.log', {'actionId': walk, 'date': '2026-11-22', 'amount': 3,
+        self.cmd('action.log', {'actionId': reading_id, 'date': '2026-11-22', 'amount': 3,
                                 'requestKey': 'once'}, 409)
         log('2026-11-22', 6)
         # Editing through an older client must preserve the new tracking fields.
-        self.cmd('action.save', {**form, 'id': walk, 'title': '步行'})
+        self.cmd('action.save', {**form, 'id': reading_id, 'title': '阅读打卡'})
         action, linked, entries = state()
         self.assertEqual((action['totalAmount'], action['targetAmount'], action['unit'],
-                          action['done'], linked), (20, 40, '分', False, [0, 0]))
+                          action['done'], linked), (20, 40, '页', False, [0, 0]))
         self.assertEqual(sum(e['amount'] for e in entries if e['date'] == '2026-11-22'), 8)
         last = log('2026-11-22', 20)
         self.assertEqual(state()[1], [1, 1])
@@ -171,8 +171,8 @@ class ApiTests(unittest.TestCase):
         log('2026-11-22', 10, id=last)
         self.assertEqual(state()[1], [0, 0])
         self.cmd('action.log', {'id': last, 'actionId': plain, 'date': '2026-11-22', 'amount': 1}, 404)
-        self.cmd('action.save', {**form, 'id': walk, 'targetAmount': None, 'unit': ''}, 400)
-        self.cmd('action.save', {**form, 'id': walk, 'targetAmount': 30})
+        self.cmd('action.save', {**form, 'id': reading_id, 'targetAmount': None, 'unit': ''}, 400)
+        self.cmd('action.save', {**form, 'id': reading_id, 'targetAmount': 30})
         before = state()
         self.assertEqual(before[1], [1, 1])
         self.stop()
@@ -287,9 +287,9 @@ class ApiTests(unittest.TestCase):
                                               amount INTEGER,request_key TEXT);
                 INSERT INTO groups VALUES(12,'打卡','2026-11');
                 INSERT INTO goals VALUES(20,'目标','','2026-11',0);
-                INSERT INTO actions VALUES(7,'步行',NULL,12,0),(8,'考试','2026-12',NULL,0);
+                INSERT INTO actions VALUES(7,'阅读打卡',NULL,12,0),(8,'考试','2026-12',NULL,0);
                 INSERT INTO links VALUES(7,20),(8,20);
-                INSERT INTO action_targets VALUES(7,40,'分');
+                INSERT INTO action_targets VALUES(7,40,'页');
                 INSERT INTO progress_entries VALUES(5,7,'2026-11-22',40,'once');
                 PRAGMA user_version=2;
             """)
