@@ -25,6 +25,7 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.repo = Path(temporary.name)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        self.env.pop('DEEPSEEK_API_KEY', None)
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
         (self.repo / 'scripts').mkdir()
         shutil.copy(ROOT / 'scripts/review.py', self.repo / 'scripts')
@@ -66,6 +67,44 @@ class ReviewTests(unittest.TestCase):
         result = self.review()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('跳过审核', result.stdout)
+
+    def test_desktop_login_disables_extended_reasoning_for_review(self):
+        self.stage('hello.py', 'print(1)\n')
+        self.cli.write_text('#!/bin/sh\n'
+                            'test "$1" = --profile && test "$2" = headless && '
+                            'test "$3" = --patch && cat "$4"\n')
+        result = self.review()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for setting in ('provider: deepseek-account', 'model: deepseek-flash',
+                        'reasoningEffort: "off"'):
+            self.assertIn(setting, result.stdout)
+
+    def test_api_key_retains_profile_model_and_provider(self):
+        self.env['DEEPSEEK_API_KEY'] = 'offline-sample'
+        self.stage('hello.py', 'print(1)\n')
+        self.cli.write_text("""#!/bin/sh
+if [ "$3" = --dump-config ]; then
+  cat <<'PROFILE'
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: custom-provider
+    model: 'custom:model'
+    reasoningEffort: high
+- id: unrelated
+  config:
+    model: private-field
+PROFILE
+else
+  cat "$4"
+fi
+""")
+        result = self.review()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for field in ('provider: custom-provider', "model: 'custom:model'", 'reasoningEffort: "off"'):
+            self.assertIn(field, result.stdout)
+        for field in ('private-field', 'deepseek-account', 'offline-sample', 'reasoningEffort: high'):
+            self.assertNotIn(field, result.stdout)
 
     def test_sensitive_staged_file_stops_before_cli(self):
         for path in ['Data/notes.txt', 'backup.sqlite-wal', 'db.sqlite.bak', '.envrc',
