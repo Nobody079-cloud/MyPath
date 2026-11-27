@@ -1,3 +1,5 @@
+import { useLanguage } from './Language';
+import { monthText } from './i18n';
 import { useMemo, useState } from 'react';
 import type { State } from './types';
 import { WorkflowCanvas } from './WorkflowCanvas';
@@ -12,8 +14,12 @@ export interface WorkflowProps {
 }
 
 export function Workflow({ state, groupId = null, busy, onDependency }: WorkflowProps) {
+  const { t, locale } = useLanguage();
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
-  const graph = useMemo(() => buildDiagram(state, groupId, expanded), [state, groupId, expanded]);
+  const graph = useMemo(
+    () => buildDiagram(state, groupId, expanded, t),
+    [state, groupId, expanded, t],
+  );
   const groupNames = useMemo(
     () => new Map(state.groups.map((g) => [g.id, g.title])),
     [state.groups],
@@ -24,23 +30,23 @@ export function Workflow({ state, groupId = null, busy, onDependency }: Workflow
     ? graph.edges.filter((edge) => edge.from === selected.key || edge.to === selected.key)
     : [];
   return (
-    <section className="workflow" aria-label={groupId === null ? '规划工作流' : '组内关系图'}>
+    <section className="workflow" aria-label={groupId === null ? t('规划工作流') : t('组内关系图')}>
       {graph.positions.size === 0 ? (
-        <p className="workflow-empty">{groupId === null ? '暂无规划' : '暂无成员'}</p>
+        <p className="workflow-empty">{groupId === null ? t('暂无规划') : t('暂无成员')}</p>
       ) : (
         groupId === null && (
           <div className="workflow-key">
             <span>
               <i className="dependency" />
-              任务先后
+              {t('任务先后')}
             </span>
             <span>
               <i />
-              行动贡献
+              {t('行动贡献')}
             </span>
             <span>
               <i className="condition" />
-              前置条件
+              {t('前置条件')}
             </span>
           </div>
         )
@@ -67,13 +73,18 @@ export function Workflow({ state, groupId = null, busy, onDependency }: Workflow
         }}
       />
       {selected && (
-        <section className="workflow-inspector" aria-label="选中节点详情">
+        <section className="workflow-inspector" aria-label={t('选中节点详情')}>
           <h3>{selected.title}</h3>
           <p>
-            <time dateTime={selected.month}>{selected.month}</time> · {nodeLabels[selected.kind]} ·{' '}
-            {selected.status}
+            <time dateTime={selected.month}>{monthText(locale, selected.month)}</time> ·{' '}
+            {t(nodeLabels[selected.kind])} · {selected.status}
           </p>
-          {selected.kind === 'condition' && selected.result && <p>实际结果：{selected.result}</p>}
+          {selected.kind === 'condition' && selected.result && (
+            <p>
+              {t('实际结果：')}
+              {selected.result}
+            </p>
+          )}
           {connections.length > 0 && (
             <ul>
               {connections.map((edge) => (
@@ -87,7 +98,7 @@ export function Workflow({ state, groupId = null, busy, onDependency }: Workflow
                       disabled={busy}
                       onClick={() => onDependency(edge.from, edge.to, 'remove')}
                     >
-                      移除连线
+                      {t('移除连线')}
                     </button>
                   )}
                 </li>

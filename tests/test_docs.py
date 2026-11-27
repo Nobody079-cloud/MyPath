@@ -29,6 +29,19 @@ class ValidationTests(unittest.TestCase):
         if rules.exists():
             self.assertIn('界面文案', rules.read_text())
 
+    def test_language_catalog_and_readme(self):
+        catalog = json.loads((ROOT / 'frontend/src/en.json').read_text(), object_pairs_hook=unique)
+        for key, value in catalog.items():
+            self.assertTrue(value.strip(), key)
+            self.assertEqual(sorted(re.findall(r'\{\w+\}', key)), sorted(re.findall(r'\{\w+\}', value)), key)
+        for path in ['src/planner.c', 'src/server.c']:
+            # Startup diagnostics go to the terminal, outside the browser API.
+            source = (ROOT / path).read_text().split('int main(', 1)[0]
+            for message in re.findall(r'"([^"\n]*[\u4e00-\u9fff][^"\n]*)"', source):
+                self.assertIn(message, catalog)
+        self.assertIn('设置 → 语言', (ROOT / 'README.md').read_text())
+        self.assertIn('Settings → Language', (ROOT / 'README.en.md').read_text())
+
     def test_json_and_lockfile(self):
         paths = list((ROOT / 'frontend').glob('*.json'))
         for path in paths:

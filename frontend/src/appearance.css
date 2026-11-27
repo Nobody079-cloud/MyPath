@@ -88,6 +88,41 @@ dialog.appearance-panel[data-scheme='dark'] {
   padding: 22px 24px;
   overscroll-behavior: contain;
 }
+.settings-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 12px 18px 0;
+}
+.settings-tabs button {
+  background: transparent;
+  border-color: transparent;
+}
+.settings-tabs button[aria-selected='true'] {
+  border-color: var(--line);
+  background: var(--control);
+  font-weight: 650;
+}
+.language-options {
+  display: grid;
+  gap: 8px;
+}
+.language-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.language-options input {
+  width: auto;
+  margin: 0;
+}
+.settings-error {
+  margin: 8px 24px;
+}
 .mode-picks {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -258,6 +293,10 @@ dialog.appearance-panel[data-scheme='dark'] {
   }
   .appearance-panel footer {
     padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  dialog.appearance-panel[data-tab='language'] {
+    height: auto;
+    max-height: 78dvh;
   }
   .appearance-body {
     padding: 14px 18px;

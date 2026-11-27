@@ -153,11 +153,35 @@ button:hover:not(:disabled) {
 .rail-nav span {
   font-size: 20px;
 }
-.rail-note {
+.rail-footer {
   margin-top: auto;
-  padding: 20px 9px 0;
+  padding-top: 20px;
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+}
+.rail-note {
+  padding-inline: 9px;
   color: var(--muted);
   font-size: 11px;
+}
+.rail-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.rail-settings:hover {
+  background: var(--selection);
+}
+.gear-icon {
+  font-size: 18px;
+  line-height: 1;
 }
 
 .dot {
@@ -191,6 +215,9 @@ main {
 .slash {
   color: var(--muted);
   margin: 0 14px;
+}
+.workspace-path > span {
+  display: inline-block;
 }
 .save-status {
   font-size: 10px;
@@ -1073,9 +1100,12 @@ fieldset small {
   .brand small {
     font-size: 6px;
   }
-  .rail-label,
-  .rail-note {
+  .rail-label {
     display: none;
+  }
+  .rail-footer {
+    margin: 0 0 0 12px;
+    padding: 0;
   }
   .rail-nav {
     margin-left: auto;
@@ -1116,7 +1146,11 @@ fieldset small {
     padding: 14px 18px;
   }
   .rail-nav {
+    order: 1;
     width: 100%;
+  }
+  .rail-footer {
+    margin-left: auto;
   }
   .rail-nav button {
     flex: 1;

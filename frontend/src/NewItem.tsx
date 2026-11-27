@@ -1,7 +1,13 @@
+import { useLanguage } from './Language';
 import { useEffect, useRef, useState } from 'react';
 import type { Kind } from './types';
 
-export const labels = { goal: '目标', group: '任务组', action: '行动', condition: '等待条件' };
+export const labels = {
+  goal: '目标',
+  group: '任务组',
+  action: '行动',
+  condition: '等待条件',
+} as const;
 
 export function NewItem({
   disabled,
@@ -12,6 +18,7 @@ export function NewItem({
   hasGoals: boolean;
   onChoose: (kind: Kind) => void;
 }) {
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -46,13 +53,14 @@ export function NewItem({
         aria-controls="new-options"
         onClick={() => setOpen(!open)}
       >
-        <span aria-hidden="true">＋ </span>新建
+        <span aria-hidden="true">＋ </span>
+        {t('新建')}
       </button>
       <div
         className="new-options"
         id="new-options"
         role="group"
-        aria-label="新建类型"
+        aria-label={t('新建类型')}
         hidden={!open}
       >
         {(['goal', 'group', 'action', 'condition'] as const).map((kind) => (
@@ -66,10 +74,10 @@ export function NewItem({
               onChoose(kind);
             }}
           >
-            {labels[kind]}
+            {t(labels[kind])}
           </button>
         ))}
-        {!hasGoals && <small>创建目标后即可添加等待条件</small>}
+        {!hasGoals && <small>{t('创建目标后即可添加等待条件')}</small>}
       </div>
     </div>
   );

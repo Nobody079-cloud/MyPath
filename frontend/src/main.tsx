@@ -1,10 +1,12 @@
+import { useLanguage, LanguageProvider } from './Language';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { command, loadState } from './api';
 import type { Action, Condition, Draft, Goal, Group, Kind, Progress, State } from './types';
 import './style.css';
-import { Appearance } from './Appearance';
+import { actionCount, isMessage, monthText, type Message } from './i18n';
+import { Settings } from './Appearance';
 import { planningRelations } from './planningRelations';
 import { GroupsView } from './GroupsView';
 import { GoalsView } from './GoalsView';
@@ -28,7 +30,7 @@ function readRoute() {
   const section = sections.find(({ id }) => window.location.hash === `#${id}`)?.id ?? 'timeline';
   return { section, groupId: null, details: false };
 }
-const statuses = { waiting: '等待结果', met: '条件已满足', unmet: '条件未满足' };
+const statuses = { waiting: '等待结果', met: '条件已满足', unmet: '条件未满足' } as const;
 const empty: State = {
   goals: [],
   groups: [],
@@ -38,18 +40,19 @@ const empty: State = {
   conditions: [],
   dependencies: [],
 };
-const monthName = (month: string) => `${Number(month.slice(5))} 月`;
+
 function Meter({ progress }: { progress: Progress }) {
+  const { t } = useLanguage();
   const percent = progress.percent;
   return (
     <div className="meter">
       <div className="meter-label">
         <span>
-          {progress.completed} / {progress.total} 项行动
+          {progress.completed} / {actionCount(t, progress.total)}
         </span>
-        <strong>{percent === null ? '尚未设置行动' : `${Number(percent.toFixed(2))}%`}</strong>
+        <strong>{percent === null ? t('尚未设置行动') : `${Number(percent.toFixed(2))}%`}</strong>
       </div>
-      <progress max={100} value={percent ?? 0} aria-label="行动准备进度" />
+      <progress max={100} value={percent ?? 0} aria-label={t('行动准备进度')} />
     </div>
   );
 }
@@ -64,6 +67,7 @@ function TimelineGroup({
   displayMonth?: string;
   members: () => React.ReactNode;
 }) {
+  const { t, locale } = useLanguage();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -96,7 +100,9 @@ function TimelineGroup({
       <button
         ref={trigger}
         className="group-toggle"
-        aria-label={displayMonth ? group.title + ' ' + displayMonth : group.title}
+        aria-label={
+          displayMonth ? group.title + ' ' + monthText(locale, displayMonth) : group.title
+        }
         aria-expanded={open}
         onClick={(e) => {
           if (e.detail <= 1) toggle();
@@ -120,12 +126,13 @@ function TimelineGroup({
         <strong>{group.title}</strong>
         {displayMonth && (
           <time className="timeline-date" dateTime={displayMonth}>
-            {displayMonth}
+            {monthText(locale, displayMonth)}
           </time>
         )}
         {mode !== 'year' && (
           <small>
-            {group.completed} / {group.total} 项
+            {group.completed} / {group.total}
+            {locale === 'zh-Hans' && ' 项'}
           </small>
         )}
       </button>
@@ -135,7 +142,7 @@ function TimelineGroup({
           <div
             className="timeline-options"
             role="group"
-            aria-label="任务组操作"
+            aria-label={t('任务组操作')}
             ref={options}
             style={{
               left: `clamp(4px, ${menu.x}px, 100vw - 138px)`,
@@ -158,9 +165,9 @@ function TimelineGroup({
                 trigger.current?.focus();
               }}
             >
-              {open ? '收起任务组' : '展开任务组'}
+              {open ? t('收起任务组') : t('展开任务组')}
             </button>
-            <button onClick={detail}>任务组详情</button>
+            <button onClick={detail}>{t('任务组详情')}</button>
           </div>,
           document.body,
         )}
@@ -168,6 +175,7 @@ function TimelineGroup({
   );
 }
 function App() {
+  const { t, locale } = useLanguage();
   const [state, setState] = useState<State>(empty);
   const [loaded, setLoaded] = useState(false);
   const [pending, setBusy] = useState(false);
@@ -190,7 +198,7 @@ function App() {
     };
   }, [today]);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<Message | ''>('');
   const [route, setRoute] = useState(readRoute);
   const { section } = route;
   const [view, setView] = useState<'year' | 'month'>('year');
@@ -273,7 +281,7 @@ function App() {
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : '请求失败';
-      if (close) throw new Error(`${message}。若网络中断，请刷新核对后再试。`);
+      if (close) throw new Error(message);
       setError(message);
       return false;
     } finally {
@@ -313,7 +321,7 @@ function App() {
               };
     await mutate(`${d.kind}.save`, data, true);
   }
-  const goalName = (id: number) => state.goals.find((g) => g.id === id)?.title ?? '未知目标';
+  const goalName = (id: number) => state.goals.find((g) => g.id === id)?.title ?? t('未知目标');
   const { actionGoals } = React.useMemo(() => planningRelations(state), [state]);
   const allItems = [
     ...state.goals,
@@ -396,7 +404,7 @@ function App() {
                         disabled={busy}
                         onClick={() => edit('group', g)}
                       >
-                        编辑任务组
+                        {t('编辑任务组')}
                       </button>
                       <button
                         className="text-button"
@@ -406,7 +414,7 @@ function App() {
                           setDraft((d) => d && { ...d, groupId: g.id, month: '' });
                         }}
                       >
-                        ＋ 为此组添加行动
+                        {t('＋ 为此组添加行动')}
                       </button>
                     </div>
                   </>
@@ -418,7 +426,7 @@ function App() {
                       <span>{a.title}</span>
                       {a.scheduledMonth !== period && (
                         <time className="timeline-date" dateTime={a.scheduledMonth}>
-                          {a.scheduledMonth}
+                          {monthText(locale, a.scheduledMonth)}
                         </time>
                       )}
                     </p>
@@ -426,7 +434,7 @@ function App() {
                     renderAction(a, mode === 'focus')
                   ),
                 )}
-                {!direct.length && !children.length && <small>暂无成员</small>}
+                {!direct.length && !children.length && <small>{t('暂无成员')}</small>}
               </>
             );
           }}
@@ -468,22 +476,27 @@ function App() {
     return (
       <article className="condition-card" data-testid={`condition-${c.id}`}>
         <div className="card-top">
-          <span className={`status ${c.status}`}>{statuses[c.status]}</span>
+          <span className={`status ${c.status}`}>{t(statuses[c.status])}</span>
           <button
             className="text-button"
             disabled={busy}
             onClick={() => edit('condition', c)}
-            aria-label={`编辑条件 ${c.title}`}
+            aria-label={`${t('编辑条件')} ${c.title}`}
           >
-            编辑
+            {t('编辑')}
           </button>
         </div>
         <h4>{c.title}</h4>
         <p>
-          用于 {goalName(c.goalId)} · {c.month}
+          {t('用于')} {goalName(c.goalId)} · {monthText(locale, c.month)}
         </p>
-        {c.preparationGoalId && <p>当前准备：{goalName(c.preparationGoalId)}</p>}
-        <p className="result">{c.result || '实际结果尚未记录'}</p>
+        {c.preparationGoalId && (
+          <p>
+            {t('当前准备：')}
+            {goalName(c.preparationGoalId)}
+          </p>
+        )}
+        <p className="result">{c.result || t('实际结果尚未记录')}</p>
       </article>
     );
   }
@@ -491,25 +504,27 @@ function App() {
     return (
       <article className="goal-card" key={g.id} data-testid={`goal-${g.id}`}>
         <div className="card-top">
-          <span className="goal-date">{g.month}</span>
+          <span className="goal-date">{monthText(locale, g.month)}</span>
           <button
             className="text-button"
             disabled={busy}
-            aria-label={`编辑目标 ${g.title}`}
+            aria-label={`${t('编辑目标')} ${g.title}`}
             onClick={() => edit('goal', g)}
           >
-            编辑
+            {t('编辑')}
           </button>
         </div>
         <h3>{g.title}</h3>
         {g.purpose && <p>{g.purpose}</p>}
         {g.expectedMinutes > 0 && (
-          <p className="time-estimate">预计投入 {g.expectedMinutes} 分钟</p>
+          <p className="time-estimate">
+            {t('预计投入')} {g.expectedMinutes} {t('分钟')}
+          </p>
         )}
         <Meter progress={g} />
         <details className="goal-links">
           <summary>
-            关联行动与等待条件 <span>↗</span>
+            {t('关联行动与等待条件')} <span>↗</span>
           </summary>
           <ul>
             {state.groups
@@ -517,7 +532,9 @@ function App() {
               .map((group) => (
                 <li key={`group-${group.id}`}>
                   <a href={`#groups/${group.id}/details`}>{group.title}</a>
-                  <small>设定占比 {group.weightPercent}%</small>
+                  <small>
+                    {t('设定占比')} {group.weightPercent}%
+                  </small>
                 </li>
               ))}
             {state.actions
@@ -525,7 +542,7 @@ function App() {
               .map((a) => (
                 <li key={a.id}>
                   {a.done ? '✓' : '○'} {a.title}
-                  <small>{a.scheduledMonth}</small>
+                  <small>{monthText(locale, a.scheduledMonth)}</small>
                 </li>
               ))}
           </ul>
@@ -542,7 +559,7 @@ function App() {
               setDraft((d) => (d ? { ...d, goalId: g.id, month: g.month } : d));
             }}
           >
-            ＋ 添加等待条件
+            {t('＋ 添加等待条件')}
           </button>
         </details>
       </article>
@@ -554,7 +571,7 @@ function App() {
         <a
           className="brand"
           href="#timeline"
-          aria-label="My Path 首页"
+          aria-label={t('My Path 首页')}
           onClick={() => setView('year')}
         >
           <span className="brand-icon" aria-hidden="true">
@@ -564,8 +581,8 @@ function App() {
             My Path<small>STUDENT PLANNER</small>
           </span>
         </a>
-        <div className="rail-label">我的规划</div>
-        <nav className="rail-nav" aria-label="我的规划">
+        <div className="rail-label">{t('我的规划')}</div>
+        <nav className="rail-nav" aria-label={t('我的规划')}>
           {sections.map((item) => (
             <button
               type="button"
@@ -577,26 +594,31 @@ function App() {
               }}
             >
               <span aria-hidden="true">{item.icon}</span>
-              {item.title}
+              {t(item.title)}
             </button>
           ))}
         </nav>
-        <div className="rail-note">
-          <span className="dot" /> 本机保存
+        <div className="rail-footer">
+          <div className="rail-note">
+            <span className="dot" /> {t('本机保存')}
+          </div>
+          <Settings />
         </div>
       </aside>
       <main>
         <header className="topbar">
-          <span>
-            我的工作台 <span className="slash">/</span> 学生规划
+          <span className="workspace-path">
+            <span>{t('我的工作台')}</span> <span className="slash">/</span>{' '}
+            <span>{t('学生规划')}</span>
           </span>
           <div>
             <span className="save-status" role="status">
-              {pending ? '正在处理…' : notice || (loaded ? '数据已读取' : '正在读取…')}
+              {pending
+                ? t('正在处理…')
+                : (notice && t(notice)) || (loaded ? t('数据已读取') : t('正在读取…'))}
             </span>
-            <Appearance />
             <button className="text-button" onClick={() => void reload()} disabled={pending}>
-              刷新
+              {t('刷新')}
             </button>
           </div>
         </header>
@@ -609,9 +631,9 @@ function App() {
           </section>
           {error && (
             <div className="error-banner" role="alert">
-              {error}
+              {t(isMessage(error) ? error : '请求失败')}
               <button onClick={() => void reload()} disabled={pending}>
-                重新读取
+                {t('重新读取')}
               </button>
             </div>
           )}
@@ -621,10 +643,8 @@ function App() {
                 <section className="month-focus" aria-labelledby="focus-heading">
                   <header className="focus-heading">
                     <div>
-                      <p>
-                        {thisYear} 年 {monthName(thisMonth)}
-                      </p>
-                      <h2 id="focus-heading">本月行动</h2>
+                      <p>{monthText(locale, thisMonth, 'heading')}</p>
+                      <h2 id="focus-heading">{t('本月行动')}</h2>
                     </div>
                     <button
                       className="outline"
@@ -634,41 +654,44 @@ function App() {
                         setDraft((d) => d && { ...d, month: thisMonth });
                       }}
                     >
-                      添加本月行动
+                      {t('添加本月行动')}
                     </button>
                   </header>
                   {renderFocusActions(currentActions.filter((action) => !action.done))}
                   {completed.length > 0 && (
                     <details className="focus-completed">
-                      <summary>已完成（{completed.length}）</summary>
+                      <summary>{t('已完成（{count}）', { count: completed.length })}</summary>
                       {renderFocusActions(completed)}
                     </details>
                   )}
                 </section>
               )}
-              <section className="summary" aria-label="规划概览">
+              <section className="summary" aria-label={t('规划概览')}>
                 <div>
-                  <span>正在规划的目标</span>
+                  <span>{t('正在规划的目标')}</span>
                   <strong>
                     {state.goals.length.toString().padStart(2, '0')}
-                    <small>个</small>
+                    {locale === 'zh-Hans' && <small>个</small>}
                   </strong>
                 </div>
                 <div>
-                  <span>已完成的具体行动</span>
+                  <span>{t('已完成的具体行动')}</span>
                   <strong>
                     {state.actions.filter((a) => a.done).length}
-                    <small>/ {state.actions.length} 项</small>
+                    <small>
+                      / {state.actions.length}
+                      {locale === 'zh-Hans' && ' 项'}
+                    </small>
                   </strong>
                 </div>
                 <div>
-                  <span>等待中的外部条件</span>
+                  <span>{t('等待中的外部条件')}</span>
                   <strong>
                     {state.conditions
                       .filter((c) => c.status === 'waiting')
                       .length.toString()
                       .padStart(2, '0')}
-                    <small>项</small>
+                    {locale === 'zh-Hans' && <small>项</small>}
                   </strong>
                 </div>
               </section>
@@ -677,29 +700,29 @@ function App() {
                   <div className="section-heading">
                     <div>
                       <h2>
-                        时间轴 <span>Timeline</span>
+                        {t('时间轴')} {locale === 'zh-Hans' && <span>Timeline</span>}
                       </h2>
                     </div>
-                    <div className="switch" aria-label="时间轴视图">
+                    <div className="switch" aria-label={t('时间轴视图')}>
                       <button aria-pressed={view === 'year'} onClick={() => setView('year')}>
-                        年度
+                        {t('年度')}
                       </button>
                       <button aria-pressed={view === 'month'} onClick={() => setView('month')}>
-                        月度
+                        {t('月度')}
                       </button>
                     </div>
                   </div>
                   <div className="timeline-toolbar">
                     <div className="year-picker">
                       <button
-                        aria-label={view === 'year' ? '上一年' : '上个月'}
+                        aria-label={view === 'year' ? t('上一年') : t('上个月')}
                         disabled={view === 'year' ? year <= 1900 : month === '1900-01'}
                         onClick={() => stepPeriod(-1)}
                       >
                         ‹
                       </button>
                       <select
-                        aria-label="年份"
+                        aria-label={t('年份')}
                         value={year}
                         onChange={(e) => {
                           setMonth(`${e.target.value}-${month.slice(5)}`);
@@ -710,7 +733,7 @@ function App() {
                         ))}
                       </select>
                       <button
-                        aria-label={view === 'year' ? '下一年' : '下个月'}
+                        aria-label={view === 'year' ? t('下一年') : t('下个月')}
                         disabled={view === 'year' ? year >= 9999 : month === '9999-12'}
                         onClick={() => stepPeriod(1)}
                       >
@@ -722,14 +745,14 @@ function App() {
                       disabled={!loaded || busy}
                       onClick={() => edit('group')}
                     >
-                      ＋ 添加任务组
+                      {t('＋ 添加任务组')}
                     </button>
                     <button
                       className="text-button"
                       disabled={!loaded || busy}
                       onClick={() => edit('action')}
                     >
-                      添加行动
+                      {t('添加行动')}
                     </button>
                   </div>
                   {view === 'year' ? (
@@ -752,7 +775,7 @@ function App() {
                           >
                             <button
                               className="month-open"
-                              aria-label={`查看 ${m}`}
+                              aria-label={`${t('查看')} ${monthText(locale, m)}`}
                               onClick={() => {
                                 setMonth(m);
                                 setView('month');
@@ -760,10 +783,16 @@ function App() {
                             >
                               <div className="month-top">
                                 <strong>
-                                  {String(i + 1).padStart(2, '0')}
-                                  <small>月</small>
+                                  {locale === 'en' ? (
+                                    monthText(locale, m, 'tile')
+                                  ) : (
+                                    <>
+                                      {String(i + 1).padStart(2, '0')}
+                                      <small>月</small>
+                                    </>
+                                  )}
                                 </strong>
-                                {m === thisMonth && <span>本月</span>}
+                                {m === thisMonth && <span>{t('本月')}</span>}
                               </div>
                               <div className="month-events">
                                 {separateActions.slice(0, 2).map((a) => (
@@ -784,7 +813,7 @@ function App() {
                                     {c.title}
                                   </p>
                                 ))}
-                                {!count && <p className="muted">无</p>}
+                                {!count && <p className="muted">{t('无')}</p>}
                               </div>
                             </button>
                             {items.groups.length > 0 && (
@@ -793,7 +822,7 @@ function App() {
                               </div>
                             )}
                             <footer>
-                              {items.actions.length} 项行动 <span>查看 →</span>
+                              {actionCount(t, items.actions.length)} <span>{t('查看 →')}</span>
                             </footer>
                           </article>
                         );
@@ -802,17 +831,19 @@ function App() {
                   ) : (
                     <div className="month-detail">
                       <div className="month-selector">
-                        <h3>
-                          {year} 年 {monthName(month)}
-                        </h3>
+                        <h3>{monthText(locale, month, 'heading')}</h3>
                         <select
-                          aria-label="月份"
+                          aria-label={t('月份')}
                           value={month.slice(5)}
                           onChange={(e) => setMonth(`${year}-${e.target.value}`)}
                         >
                           {Array.from({ length: 12 }, (_, i) => (
                             <option key={i} value={String(i + 1).padStart(2, '0')}>
-                              {i + 1} 月
+                              {monthText(
+                                locale,
+                                `${year}-${String(i + 1).padStart(2, '0')}`,
+                                'month',
+                              )}
                             </option>
                           ))}
                         </select>
@@ -829,7 +860,7 @@ function App() {
                             disabled={busy}
                             onClick={() => edit('goal', g)}
                           >
-                            编辑目标
+                            {t('编辑目标')}
                           </button>
                         </div>
                       ))}
@@ -843,28 +874,28 @@ function App() {
                       {!selected.goals.length &&
                         !selected.groups.length &&
                         !selected.actions.length &&
-                        !selected.conditions.length && <p className="empty-month">无</p>}
+                        !selected.conditions.length && <p className="empty-month">{t('无')}</p>}
                     </div>
                   )}
                   <p className="timeline-legend">
                     <span>
                       <i className="event-dot goal" />
-                      目标
+                      {t('目标')}
                     </span>
                     <span>
                       <i className="event-dot task" />
-                      任务组
+                      {t('任务组')}
                     </span>
                     <span>
                       <i className="event-dot waiting" />
-                      等待条件
+                      {t('等待条件')}
                     </span>
                   </p>
                 </section>
                 <aside className="goals-panel">
                   <div className="section-heading">
                     <div>
-                      <h2>目标与准备</h2>
+                      <h2>{t('目标与准备')}</h2>
                     </div>
                     <span className="number-badge">{state.goals.length}</span>
                   </div>
@@ -876,7 +907,7 @@ function App() {
                         disabled={!loaded || busy}
                         onClick={() => edit('goal')}
                       >
-                        创建第一个目标
+                        {t('创建第一个目标')}
                       </button>
                     </div>
                   )}
@@ -918,7 +949,7 @@ function App() {
             <section>
               <div className="section-heading">
                 <h2>
-                  图示 <span>Workflow</span>
+                  {t('图示')} {locale === 'zh-Hans' && <span>Workflow</span>}
                 </h2>
               </div>
               <Workflow state={state} busy={busy} onDependency={changeDependency} />
@@ -952,6 +983,7 @@ function Editor({
   onClose: () => void;
   onSave: (d: Draft) => Promise<void>;
 }) {
+  const { t, locale } = useLanguage();
   const [d, setD] = useState(initial);
   const [error, setError] = useState('');
   const ref = useRef<HTMLDialogElement>(null);
@@ -960,6 +992,10 @@ function Editor({
   }, []);
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setD((current) => ({ ...current, [key]: value }));
+  function itemVerb(verb: '编辑' | '新建' | '保存') {
+    const label = t(labels[d.kind]);
+    return t(verb) + (locale === 'en' ? ' ' + label.toLowerCase() : label);
+  }
   const blockedParents = new Set<number>();
   if (d.kind === 'group' && d.id) {
     const children = new Map<number, number[]>();
@@ -998,15 +1034,12 @@ function Editor({
       >
         <div className="dialog-heading">
           <div>
-            <h2 id="editor-title">
-              {d.id ? '编辑' : '新建'}
-              {labels[d.kind]}
-            </h2>
+            <h2 id="editor-title">{itemVerb(d.id ? '编辑' : '新建')}</h2>
           </div>
           <button
             type="button"
             className="text-button"
-            aria-label="关闭表单"
+            aria-label={t('关闭表单')}
             disabled={busy}
             onClick={onClose}
           >
@@ -1015,12 +1048,14 @@ function Editor({
         </div>
         {error && (
           <p className="form-error" role="alert">
-            {error}
+            {t(isMessage(error) ? error : '保存失败')}
+            {(error === '无法连接服务器，请检查连接后重试。' || error === '数据格式异常') &&
+              ' ' + t('若网络中断，请刷新核对后再试。')}
           </p>
         )}
         <fieldset disabled={busy}>
           <label>
-            名称
+            {t('名称')}
             <input
               autoFocus
               required
@@ -1030,7 +1065,7 @@ function Editor({
             />
           </label>
           <label>
-            安排月份
+            {t('安排月份')}
             <input
               type="month"
               min="1900-01"
@@ -1039,12 +1074,12 @@ function Editor({
               value={d.month ?? ''}
               onChange={(e) => update('month', e.target.value)}
             />
-            {d.kind === 'action' && d.groupId && <small>留空则沿用任务组月份。</small>}
+            {d.kind === 'action' && d.groupId && <small>{t('留空则沿用任务组月份。')}</small>}
           </label>
           {d.kind === 'goal' && (
             <>
               <label>
-                目标目的
+                {t('目标目的')}
                 <textarea
                   maxLength={1300}
                   value={d.purpose}
@@ -1052,7 +1087,7 @@ function Editor({
                 />
               </label>
               <label>
-                预计投入（分钟）
+                {t('预计投入（分钟）')}
                 <input
                   type="number"
                   min={0}
@@ -1068,14 +1103,14 @@ function Editor({
           {d.kind === 'group' && (
             <>
               <label>
-                上级任务组
+                {t('上级任务组')}
                 <select
                   value={d.parentId ?? ''}
                   onChange={(e) =>
                     update('parentId', e.target.value ? Number(e.target.value) : null)
                   }
                 >
-                  <option value="">无（顶层任务组）</option>
+                  <option value="">{t('无（顶层任务组）')}</option>
                   {state.groups
                     .filter((g) => !blockedParents.has(g.id))
                     .map((g) => (
@@ -1086,7 +1121,7 @@ function Editor({
                 </select>
               </label>
               <label>
-                目标占比（%）
+                {t('目标占比（%）')}
                 <input
                   type="number"
                   required
@@ -1096,7 +1131,7 @@ function Editor({
                   defaultValue={d.weightPercent}
                   onChange={(e) => {
                     const value = e.currentTarget.valueAsNumber;
-                    e.currentTarget.setCustomValidity(value === 0 ? '占比须大于 0%。' : '');
+                    e.currentTarget.setCustomValidity(value === 0 ? t('占比须大于 0%。') : '');
                     update('weightPercent', value);
                   }}
                 />
@@ -1105,7 +1140,7 @@ function Editor({
           )}
           {d.kind === 'group' && !d.id && (
             <label>
-              具体行动数量
+              {t('具体行动数量')}
               <input
                 type="number"
                 min={0}
@@ -1115,13 +1150,13 @@ function Editor({
                 value={d.count}
                 onChange={(e) => update('count', Number(e.target.value))}
               />
-              <small>填 0 可创建空组。</small>
+              <small>{t('填 0 可创建空组。')}</small>
             </label>
           )}
           {d.kind === 'action' && (
             <>
               <label>
-                记录方式
+                {t('记录方式')}
                 <select
                   value={d.targetAmount === null ? 'check' : 'cumulative'}
                   disabled={state.entries.some((entry) => entry.actionId === d.id)}
@@ -1129,14 +1164,14 @@ function Editor({
                     setD({ ...d, targetAmount: e.target.value === 'check' ? null : 1, unit: '' })
                   }
                 >
-                  <option value="check">普通行动 · 勾选完成</option>
-                  <option value="cumulative">累计行动 · 记录增量</option>
+                  <option value="check">{t('普通行动 · 勾选完成')}</option>
+                  <option value="cumulative">{t('累计行动 · 记录增量')}</option>
                 </select>
               </label>
               {d.targetAmount !== null && (
                 <>
                   <label>
-                    累计目标
+                    {t('累计目标')}
                     <input
                       type="number"
                       required
@@ -1148,25 +1183,25 @@ function Editor({
                     />
                   </label>
                   <label>
-                    单位
+                    {t('单位')}
                     <input
                       maxLength={16}
                       value={d.unit}
-                      placeholder="例如：分、页、公里"
+                      placeholder={t('例如：分、页、公里')}
                       onChange={(e) => update('unit', e.target.value)}
                     />
                   </label>
                 </>
               )}
               <label>
-                所属任务组
+                {t('所属任务组')}
                 <select
                   value={d.groupId ?? ''}
                   onChange={(e) =>
                     update('groupId', e.target.value ? Number(e.target.value) : null)
                   }
                 >
-                  <option value="">独立行动</option>
+                  <option value="">{t('独立行动')}</option>
                   {state.groups.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.title}
@@ -1178,7 +1213,7 @@ function Editor({
           )}
           {(d.kind === 'action' || d.kind === 'group') && (
             <div className="field">
-              <span>关联目标（可多选）</span>
+              <span>{t('关联目标（可多选）')}</span>
               <div className="goal-options">
                 {state.goals.length ? (
                   state.goals.map((g) => (
@@ -1196,11 +1231,11 @@ function Editor({
                         }
                       />
                       {g.title}
-                      <small>{g.month}</small>
+                      <small>{monthText(locale, g.month)}</small>
                     </label>
                   ))
                 ) : (
-                  <p>暂无目标</p>
+                  <p>{t('暂无目标')}</p>
                 )}
               </div>
             </div>
@@ -1208,14 +1243,14 @@ function Editor({
           {d.kind === 'condition' && (
             <>
               <label>
-                用于目标
+                {t('用于目标')}
                 <select
                   required
                   value={d.goalId ?? ''}
                   onChange={(e) => update('goalId', Number(e.target.value))}
                 >
                   <option value="" disabled>
-                    请选择
+                    {t('请选择')}
                   </option>
                   {state.goals.map((g) => (
                     <option key={g.id} value={g.id}>
@@ -1225,14 +1260,14 @@ function Editor({
                 </select>
               </label>
               <label>
-                关联当前准备
+                {t('关联当前准备')}
                 <select
                   value={d.preparationGoalId ?? ''}
                   onChange={(e) =>
                     update('preparationGoalId', e.target.value ? Number(e.target.value) : null)
                   }
                 >
-                  <option value="">暂不关联</option>
+                  <option value="">{t('暂不关联')}</option>
                   {state.goals.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.title}
@@ -1241,36 +1276,36 @@ function Editor({
                 </select>
               </label>
               <label>
-                实际条件状态
+                {t('实际条件状态')}
                 <select
                   value={d.status}
                   onChange={(e) => update('status', e.target.value as Condition['status'])}
                 >
                   {Object.entries(statuses).map(([value, label]) => (
                     <option key={value} value={value}>
-                      {label}
+                      {t(label)}
                     </option>
                   ))}
                 </select>
               </label>
               <label>
-                实际结果
+                {t('实际结果')}
                 <textarea
                   maxLength={1300}
                   value={d.result}
                   onChange={(e) => update('result', e.target.value)}
                 />
               </label>
-              <p className="field-note">完成关联行动不会自动改变这里的状态。</p>
+              <p className="field-note">{t('完成关联行动不会自动改变这里的状态。')}</p>
             </>
           )}
         </fieldset>
         <div className="dialog-footer">
           <button type="button" className="outline" disabled={busy} onClick={onClose}>
-            取消
+            {t('取消')}
           </button>
           <button className="primary" type="submit" disabled={busy}>
-            {busy ? '保存中…' : '保存' + labels[d.kind]}
+            {busy ? t('保存中…') : itemVerb('保存')}
           </button>
         </div>
       </form>
@@ -1280,6 +1315,8 @@ function Editor({
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <LanguageProvider>
+      <App />
+    </LanguageProvider>
   </React.StrictMode>,
 );

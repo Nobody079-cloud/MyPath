@@ -5,13 +5,14 @@ test('preview, save both palettes, restore and switch named themes across views'
 }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
-  const open = page.getByRole('button', { name: '外观', exact: true });
-  const panel = page.getByRole('dialog', { name: '外观' });
+  const open = page.getByRole('button', { name: '设置', exact: true });
+  const panel = page.getByRole('dialog', { name: '设置' });
   const root = page.locator('html');
   const save = panel.getByRole('button', { name: '保存', exact: true });
   await expect(root).toHaveCSS('background-color', 'rgb(243, 244, 246)');
   await page.getByLabel('年份').selectOption('2026');
   await open.click();
+  await panel.getByRole('tab', { name: '外观' }).click();
   await panel.getByLabel('背景 HEX').fill('#f3eaff');
   await expect(root).toHaveCSS('background-color', 'rgb(243, 234, 255)');
   await panel.press('Escape');
@@ -19,6 +20,7 @@ test('preview, save both palettes, restore and switch named themes across views'
   await expect(root).toHaveCSS('background-color', 'rgb(243, 244, 246)');
   await expect(page.getByLabel('年份')).toHaveValue('2026');
   await open.click();
+  await panel.getByRole('tab', { name: '外观' }).click();
   await panel.getByLabel('强调色 HEX').fill('#813269');
   await panel.getByText('高级设置').click();
   await panel.getByLabel('卡片 HEX').fill('#f4eafa');
@@ -45,11 +47,13 @@ test('preview, save both palettes, restore and switch named themes across views'
     await expect(page.locator('.topbar')).toHaveCSS('background-color', 'rgb(244, 234, 250)');
   }
   await open.click();
+  await panel.getByRole('tab', { name: '外观' }).click();
   await panel.getByText('高级设置').click();
   await panel.getByRole('button', { name: '卡片自动' }).click();
   await expect(panel.getByLabel('卡片 HEX')).not.toHaveValue('#F4EAFA');
   await save.click();
   await open.click();
+  await panel.getByRole('tab', { name: '外观' }).click();
   await panel.getByRole('button', { name: '另存为新主题' }).click();
   await panel.getByLabel('主题名称').fill('工作配色');
   await save.click();
@@ -57,14 +61,17 @@ test('preview, save both palettes, restore and switch named themes across views'
   await panel.getByLabel('主题名称').fill('副本');
   await save.click();
   await open.click();
+  await panel.getByRole('tab', { name: '外观' }).click();
   await panel.getByRole('button', { name: '恢复默认' }).click();
   await expect(panel.getByRole('combobox')).toHaveValue('桌面工作台');
   await panel.getByRole('button', { name: '取消' }).click();
   await open.click();
+  await panel.getByRole('tab', { name: '外观' }).click();
   await expect(panel.getByRole('combobox')).toHaveValue('副本');
   await panel.getByRole('button', { name: '恢复默认' }).click();
   await save.click();
   await open.click();
+  await panel.getByRole('tab', { name: '外观' }).click();
   await panel.getByRole('combobox').selectOption('工作配色');
   await expect(panel.getByLabel('强调色 HEX')).toHaveValue('#813269');
   await save.click();
@@ -75,8 +82,9 @@ test('appearance layouts preserve preview and expose keyboard and mobile control
 }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
-  await page.getByRole('button', { name: '外观', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   const panel = page.getByRole('dialog');
+  await panel.getByRole('tab', { name: '外观' }).click();
   await expect(panel).toHaveCSS('background-color', 'rgb(250, 251, 252)');
   const desktop = await panel.boundingBox();
   expect(desktop?.width).toBe(420);
@@ -100,16 +108,24 @@ test('damaged preferences recover and storage errors leave the draft open', asyn
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('my-path.appearance.v1', '{broken'));
   await page.reload();
-  await page.getByRole('button', { name: '外观', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   const panel = page.getByRole('dialog');
+  await panel.getByRole('tab', { name: '外观' }).click();
   await expect(panel.getByRole('combobox')).toHaveValue('桌面工作台');
   await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
     Storage.prototype.setItem = () => {
+      Storage.prototype.setItem = write;
       throw new DOMException('Full', 'QuotaExceededError');
     };
   });
   await panel.getByRole('button', { name: '保存', exact: true }).click();
   await expect(panel.getByRole('alert')).toContainText('无法保存');
-  await panel.getByRole('button', { name: '取消' }).click();
+  await panel.getByRole('tab', { name: '语言' }).click();
+  await panel.getByRole('radio', { name: 'English' }).check();
+  await expect(panel.getByRole('alert')).toContainText('Settings could not be saved');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(panel).not.toBeVisible();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });

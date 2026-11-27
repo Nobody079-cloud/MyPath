@@ -1,3 +1,5 @@
+import { useLanguage } from './Language';
+import { monthText } from './i18n';
 import { useState } from 'react';
 import type { Action, ProgressEntry } from './types';
 
@@ -36,6 +38,7 @@ export function ActionRow({
   onEdit: () => void;
   onLog: (data: LogCommand) => Promise<boolean>;
 }) {
+  const { t, locale } = useLanguage();
   const [draft, setDraft] = useState<EntryDraft | null>(null);
   const [pendingDone, setPendingDone] = useState<boolean | null>(null);
   const [failed, setFailed] = useState(false);
@@ -71,29 +74,38 @@ export function ActionRow({
         <strong className="tracked-title">{title}</strong>
       )}
       <div className="action-meta">
-        {!focus && <span>{action.scheduledMonth}</span>}
-        {goals.length > 0 ? <span>{goals.join(' · ')}</span> : !focus && <span>尚未关联目标</span>}
+        {!focus && <span>{monthText(locale, action.scheduledMonth)}</span>}
+        {goals.length > 0 ? (
+          <span>{goals.join(' · ')}</span>
+        ) : (
+          !focus && <span>{t('尚未关联目标')}</span>
+        )}
       </div>
       <button
         className="text-button"
-        aria-label={`编辑行动 ${title}`}
+        aria-label={`${t('编辑行动')} ${title}`}
         disabled={busy}
         onClick={onEdit}
       >
-        编辑
+        {t('编辑')}
       </button>
       {targetAmount !== null && (
         <div className="action-progress">
           <div className="entry-stats">
             <span>
-              今日 +{todayAmount}
+              {t('今日 +')}
+              {todayAmount}
               {suffix}
             </span>
             <strong>
-              累计 {totalAmount}/{targetAmount}
+              {t('累计')} {totalAmount}/{targetAmount}
               {suffix}
             </strong>
-            <progress max={targetAmount} value={totalAmount} aria-label={`${title}累计进度`} />
+            <progress
+              max={targetAmount}
+              value={totalAmount}
+              aria-label={t('{name}累计进度', { name: title })}
+            />
           </div>
           {!draft && (
             <button
@@ -102,7 +114,7 @@ export function ActionRow({
               disabled={busy}
               onClick={() => start({ kind: 'add', requestKey: crypto.randomUUID(), value: '' })}
             >
-              记进度
+              {t('记进度')}
             </button>
           )}
           {draft && (
@@ -123,7 +135,7 @@ export function ActionRow({
               }}
             >
               <label>
-                本次新增量
+                {t('本次新增量')}
                 <input
                   autoFocus
                   required
@@ -138,7 +150,7 @@ export function ActionRow({
                 />
               </label>
               <button className="primary" disabled={busy}>
-                保存记录
+                {t('保存记录')}
               </button>
               <button
                 type="button"
@@ -146,14 +158,14 @@ export function ActionRow({
                 disabled={busy}
                 onClick={() => setDraft(null)}
               >
-                取消
+                {t('取消')}
               </button>
-              {failed && <small role="alert">未能确认保存，请核对后重试。</small>}
+              {failed && <small role="alert">{t('未能确认保存，请核对后重试。')}</small>}
             </form>
           )}
           {todayEntries.length > 0 && (
             <details className="entry-history">
-              <summary>今日记录（{todayEntries.length}）</summary>
+              <summary>{t('今日记录（{count}）', { count: todayEntries.length })}</summary>
               <ul>
                 {todayEntries.map((entry) => (
                   <li key={entry.id}>
@@ -174,7 +186,7 @@ export function ActionRow({
                         })
                       }
                     >
-                      修改
+                      {locale === 'en' ? t('编辑') : t('修改')}
                     </button>
                   </li>
                 ))}

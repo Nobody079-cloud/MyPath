@@ -1,3 +1,5 @@
+import { monthText } from './i18n';
+import { useLanguage } from './Language';
 import {
   Fragment,
   useEffect,
@@ -125,6 +127,7 @@ function Canvas({
   groupNames,
   onLink,
 }: Omit<CanvasProps, 'scopeKey'> & { storageKey: string }) {
+  const { t, locale } = useLanguage();
   const marker = useId();
   const frame = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -408,9 +411,9 @@ function Canvas({
     <>
       {link && anchor && (
         <div className="workflow-connect" role="status">
-          {link.direction === 'out' ? '选择后置节点' : '选择前置节点'} · {anchor.node.title}
+          {link.direction === 'out' ? t('选择后置节点') : t('选择前置节点')} · {anchor.node.title}
           <button className="text-button" onClick={() => setLink(null)}>
-            取消连线
+            {t('取消连线')}
           </button>
         </div>
       )}
@@ -430,7 +433,7 @@ function Canvas({
           ref={scroller}
           className="workflow-scroll"
           role="region"
-          aria-label="按月份排列的关系图，可滚动"
+          aria-label={t('按月份排列的关系图，可滚动')}
           tabIndex={0}
         >
           <div className="workflow-sheet" style={{ width: width + wireGutter }}>
@@ -441,7 +444,7 @@ function Canvas({
                   data-workflow-month={h.month}
                   style={{ left: h.x + wireGutter, width: h.width }}
                 >
-                  <time dateTime={h.month}>{h.month}</time>
+                  <time dateTime={h.month}>{monthText(locale, h.month)}</time>
                 </div>
               ))}
             </div>
@@ -451,7 +454,7 @@ function Canvas({
                 width={width}
                 height={height}
                 role="group"
-                aria-label="有向关联"
+                aria-label={t('有向关联')}
               >
                 <defs>
                   {edgeKinds.map((k) => (
@@ -514,7 +517,7 @@ function Canvas({
                       className={`workflow-node ${node.kind}${selectedKey && selectedKey !== key && !neighbors.has(key) ? ' workflow-muted' : ''}${dragging ? ' is-dragging' : ''}`}
                       aria-pressed={selectedKey === key}
                       aria-expanded={node.kind === 'group' ? expanded.has(node.id) : undefined}
-                      aria-label={`${nodeLabels[node.kind]} ${node.title} · ${node.month} · ${node.status}`}
+                      aria-label={`${t(nodeLabels[node.kind])} ${node.title} · ${monthText(locale, node.month)} · ${node.status}`}
                       style={{ left: p.x, top: p.y, width: cardWidth, height: cardHeight }}
                       onPointerDown={(e) => {
                         if (!link) begin(e, key);
@@ -559,12 +562,12 @@ function Canvas({
                           }
                         >
                           {node.kind === 'group' && (expanded.has(node.id) ? '▾ ' : '▸ ')}
-                          {nodeLabels[node.kind]}
+                          {t(nodeLabels[node.kind])}
                           {'parentId' in node &&
                             node.parentId !== null &&
                             ' · ' + groupNames.get(node.parentId)}
                         </span>
-                        <time dateTime={node.month}>{node.month}</time>
+                        <time dateTime={node.month}>{monthText(locale, node.month)}</time>
                       </span>
                       <strong title={node.title}>{node.title}</strong>
                       <span className="workflow-status">{node.status}</span>
@@ -588,8 +591,8 @@ function Canvas({
                       <button
                         type="button"
                         className="workflow-menu-toggle"
-                        title="节点选项"
-                        aria-label={`${node.title}节点选项`}
+                        title={t('节点选项')}
+                        aria-label={t('{name}节点选项', { name: node.title })}
                         aria-expanded={menuKey === key}
                         onClick={() => {
                           setLink(null);
@@ -603,7 +606,7 @@ function Canvas({
                         <div
                           className="workflow-node-options"
                           role="group"
-                          aria-label={`${node.title}的操作`}
+                          aria-label={t('{name}的操作', { name: node.title })}
                         >
                           {node.kind === 'group' && (
                             <>
@@ -613,7 +616,7 @@ function Canvas({
                                   onOpenGroup?.(node.id);
                                 }}
                               >
-                                {expanded.has(node.id) ? '收起任务组' : '展开任务组'}
+                                {expanded.has(node.id) ? t('收起任务组') : t('展开任务组')}
                               </button>
                               <button
                                 onClick={() => {
@@ -621,7 +624,7 @@ function Canvas({
                                   onGroupDetails?.(node.id);
                                 }}
                               >
-                                任务组详情
+                                {t('任务组详情')}
                               </button>
                             </>
                           )}
@@ -630,7 +633,7 @@ function Canvas({
                             aria-expanded={choosingDirection}
                             onClick={() => setChoosingDirection(!choosingDirection)}
                           >
-                            连线
+                            {t('连线')}
                           </button>
                           {choosingDirection &&
                             (['out', 'in'] as const).map((direction) => (
@@ -642,28 +645,30 @@ function Canvas({
                                   closeNodeMenu();
                                 }}
                               >
-                                {direction === 'out' ? '正向（指向后置）' : '逆向（来自前置）'}
+                                {direction === 'out'
+                                  ? t('正向（指向后置）')
+                                  : t('逆向（来自前置）')}
                               </button>
                             ))}
                           <button
                             type="button"
-                            title="保存此节点的位置"
+                            title={t('保存此节点的位置')}
                             onClick={() => {
                               save({ kind: 'setNodeBaseline', key });
                               closeNodeMenu();
                             }}
                           >
-                            修改
+                            {t('修改')}
                           </button>
                           <button
                             type="button"
-                            title="恢复此节点的位置"
+                            title={t('恢复此节点的位置')}
                             onClick={() => {
                               save({ kind: 'restoreNode', key });
                               closeNodeMenu();
                             }}
                           >
-                            恢复
+                            {t('恢复')}
                           </button>
                         </div>
                       )}
@@ -672,7 +677,7 @@ function Canvas({
                       <button
                         type="button"
                         className="workflow-detail-button"
-                        aria-label={`查看${node.title}详情`}
+                        aria-label={t('查看{name}详情', { name: node.title })}
                         style={{ left: p.x + cardWidth - 48, top: p.y + cardHeight - 25 }}
                         onClick={() => {
                           window.clearTimeout(pendingGroup.current?.timer);
@@ -680,7 +685,7 @@ function Canvas({
                           onGroupDetails(node.id);
                         }}
                       >
-                        详情
+                        {t('详情')}
                       </button>
                     )}
                   </Fragment>
@@ -692,8 +697,8 @@ function Canvas({
         <div className="workflow-grip-bar">
           <button
             className="workflow-grip"
-            aria-label="调整画布大小"
-            title="拖动调整大小，或使用方向键"
+            aria-label={t('调整画布大小')}
+            title={t('拖动调整大小，或使用方向键')}
             onPointerDown={(e) => begin(e)}
             onKeyDown={(e) => keyMove(e)}
           >
@@ -705,30 +710,30 @@ function Canvas({
         <button
           className="text-button"
           disabled={!positions.size}
-          title="将当前位置保存为布局基准"
+          title={t('将当前位置保存为布局基准')}
           onClick={() => save('setBaseline')}
         >
-          修改
+          {t('修改')}
         </button>
         <button
           className="text-button"
-          title="恢复到保存的布局基准"
+          title={t('恢复到保存的布局基准')}
           disabled={!dirty}
           onClick={() => save('restore')}
         >
-          恢复
+          {t('恢复')}
         </button>
         <button className="text-button" disabled={!positions.size} onClick={() => save('native')}>
-          恢复原生排列
+          {t('恢复原生排列')}
         </button>
         <button
           className="text-button"
           disabled={!layout.size}
           onClick={() => save({ kind: 'size', size: null })}
         >
-          默认尺寸
+          {t('默认尺寸')}
         </button>
-        {storageFailed && <span role="status">浏览器无法保存布局，本页内仍可调整。</span>}
+        {storageFailed && <span role="status">{t('浏览器无法保存布局，本页内仍可调整。')}</span>}
       </div>
     </>
   );

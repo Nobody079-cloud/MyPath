@@ -1,13 +1,19 @@
 import type { State } from './types';
+import { isMessage } from './i18n';
 async function request(path: string, init?: RequestInit) {
-  const response = await fetch(path, init);
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || '操作失败，请重试');
+  const response = await fetch(path, init).catch(() => {
+    throw new Error('无法连接服务器，请检查连接后重试。');
+  });
+  const body = await response.json().catch(() => {
+    throw new Error(response.ok ? '数据格式异常' : '请求失败');
+  });
+  if (!response.ok) throw new Error(isMessage(body?.error) ? body.error : '请求失败');
   return body;
 }
 export async function loadState(): Promise<State> {
   const body = await request('/api/state');
   if (
+    !body ||
     !['goals', 'groups', 'actions', 'links', 'conditions', 'entries'].every((key) =>
       Array.isArray(body[key]),
     )

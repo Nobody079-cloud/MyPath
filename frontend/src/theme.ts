@@ -1,4 +1,5 @@
 export type Scheme = 'light' | 'dark';
+export type Locale = 'zh-Hans' | 'en';
 export type Mode = Scheme | 'system';
 export const colorLabels = {
   accent: '强调色',
@@ -18,6 +19,7 @@ export const desktop: Theme = {
   dark: { bg: '#191B20', fg: '#E6E8ED', accent: '#82A8FF' },
 };
 export type Preferences = {
+  locale?: Locale;
   mode: Mode;
   selected: string;
   themes: { name: string; colors: Theme }[];
@@ -42,6 +44,7 @@ function palette(value: unknown): value is Palette {
 function preferences(value: unknown): value is Preferences {
   return (
     record(value) &&
+    (value.locale === undefined || value.locale === 'zh-Hans' || value.locale === 'en') &&
     (value.mode === 'system' || value.mode === 'light' || value.mode === 'dark') &&
     typeof value.selected === 'string' &&
     Array.isArray(value.themes) &&

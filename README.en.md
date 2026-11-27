@@ -4,7 +4,7 @@
 
 My Path is a single-user planner for tracking the work behind a goal. Use the yearly timeline to plan ahead, then open the current month to check off actions or record progress in units such as pages read. One action can contribute to several goals.
 
-The browser interface is in Chinese. The labels below match what you will see on screen. The app runs locally and saves your plan to SQLite. Its command-line interface (CLI) and HTTP server share a C17 core, and the frontend uses React and TypeScript.
+The interface starts in Simplified Chinese. Use the gear button below the local-save indicator to open **设置 → 语言** (Settings → Language), select **English**, then click **Save**. Open **Settings → Appearance** to customize colors and themes. Both tabs preview your changes and share one Save button. Cancel discards the preview. Preferences are stored in this browser. The app runs locally and saves your plan to SQLite. Its command-line interface (CLI) and HTTP server share a C17 core, and the frontend uses React and TypeScript.
 
 ## Run locally
 
@@ -21,27 +21,27 @@ Changes are saved automatically to `data/planner.sqlite`. To back up your plan, 
 
 ## Track an action
 
-Select **新建** (New) to create a goal, task group, action, or waiting condition. For a goal, enter its name, purpose, scheduled month, and estimated time in minutes. On the home page, **本月行动** (This month’s actions) shows actions scheduled for the current month, including those that inherit a month from their group. Check the box to complete an ordinary action.
+Select **New** to create a goal, task group, action, or waiting condition. For a goal, enter its name, purpose, scheduled month, and estimated time in minutes. On the home page, **This month’s actions** shows actions scheduled for the current month, including those that inherit a month from their group. Check the box to complete an ordinary action.
 
-For a reading goal, create an action called **课外阅读** (Independent reading), schedule it for this month, choose cumulative tracking, and enter a target of `40` with the unit `页` (pages). Suppose you had already read 12 pages before today. Record another 2 pages in the morning and 6 in the evening. The page will show **今日 +8 页** (8 pages today) and **累计 20/40 页** (20 of 40 pages in total). Once you reach 40 pages, each linked goal gains one completed action. Editing a reading entry recalculates the total.
+For a reading goal, create an action called **Independent reading**, schedule it for this month, choose cumulative tracking, and enter a target of `40` with the unit `pages`. Suppose you had already read 12 pages before today. Record another 2 pages in the morning and 6 in the evening. The page will show **Today +8 pages** and **Total 20/40 pages**. Once you reach 40 pages, each linked goal gains one completed action. Editing a reading entry recalculates the total.
 
 ## Organize goals and groups
 
-- **Task groups.** Open **任务组** in the sidebar to create groups and subgroups. Set the initial action count to zero for an empty group. A parent group includes actions from all its descendants. You can edit an action’s month, group, and linked goals. Leave its month blank to inherit the group’s schedule.
+- **Task groups.** Open **Task group** in the sidebar to create groups and subgroups. Set the initial action count to zero for an empty group. A parent group includes actions from all its descendants. You can edit an action’s month, group, and linked goals. Leave its month blank to inherit the group’s schedule.
 - **Goal weights.** When linking a group to a goal, set the share of progress it represents. The default is 100%. A group with a 40% share contributes 20 percentage points when half complete. If the shares exceed 100%, they are scaled proportionally. For example, shares of 60% and 80% become approximately 42.86% and 57.14%. If the shares total less than 100%, directly linked actions outside the weighted groups divide the remainder equally. If there are none, that share stays unallocated.
 - **Counting actions.** An action counts once per goal. When an ancestor group and a subgroup both link to the same goal, the nearest linked group determines the action’s contribution. Older plans keep equal weighting per action until you explicitly link groups to goals.
-- **Waiting conditions.** Expand a goal’s **关联行动与等待条件** section to add a condition, such as the release of an exam result, and link it to a preparation goal. Update the condition’s status and outcome manually.
-- **Completion.** In **目标与准备** (Goals and preparation), filter by year and completion status. A goal with actions is complete when progress reaches 100%, all linked actions are complete, and all waiting conditions are met. A goal with only waiting conditions follows their status. An empty goal displays **尚未设置行动** (No actions set). The percentage measures preparation through recorded work.
+- **Waiting conditions.** Expand a goal’s **Linked actions and waiting conditions** section to add a condition, such as the release of an exam result, and link it to a preparation goal. Update the condition’s status and outcome manually.
+- **Completion.** In **Goals and preparation**, filter by year and completion status. A goal with actions is complete when progress reaches 100%, all linked actions are complete, and all waiting conditions are met. A goal with only waiting conditions follows their status. An empty goal displays **No actions set**. The percentage measures preparation through recorded work.
 
 ## Navigate the timeline and dependency graph
 
-Select a month on the yearly timeline to open the monthly view. The arrows move by year or month according to the view, and the year selector jumps directly to a year. Select **刷新** (Refresh) to pick up changes made outside the browser.
+Select a month on the yearly timeline to open the monthly view. The arrows move by year or month according to the view, and the year selector jumps directly to a year. Select **Refresh** to pick up changes made outside the browser.
 
 Groups start collapsed on the yearly timeline and in the graph. Click a group name or card to expand it in place, double-click for details, or right-click to choose either action.
 
-To draw a dependency, open the card menu (**⋯ → 连线**). Choose **正向** and select the successor, or choose **逆向** and select the prerequisite. The arrow points from the prerequisite to the action that follows it. When you expand a group, incoming arrows connect to its starting nodes and outgoing arrows leave its ending nodes. An independent member connects on both sides. You can also set the order in the group’s own member graph.
+To draw a dependency, open the card menu (**⋯ → Link**). Choose **To a successor** and select the successor, or choose **From a prerequisite** and select the prerequisite. The arrow points from the prerequisite to the action that follows it. When you expand a group, incoming arrows connect to its starting nodes and outgoing arrows leave its ending nodes. An independent member connects on both sides. You can also set the order in the group’s own member graph.
 
-Drag a card to reposition it. **恢复原生排列** arranges cards by month and dependency. **恢复** returns to the last saved positions, and **修改** saves the current arrangement. The same controls in a card’s menu apply to that card alone. The browser stores separate layouts for the overview and each group. Drag the lower-right handle to resize the canvas or select **默认尺寸** for its default size.
+Drag a card to reposition it. **Arrange automatically** arranges cards by month and dependency. **Restore** returns to the last saved positions, and **Save position** saves the current arrangement. The same controls in a card’s menu apply to that card alone. The browser stores separate layouts for the overview and each group. Drag the lower-right handle to resize the canvas or select **Default size** for its default size.
 
 ## Run the tests
 

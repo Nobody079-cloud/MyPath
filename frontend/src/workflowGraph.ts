@@ -1,3 +1,4 @@
+import { actionCount, chinese, type Translate } from './i18n';
 import { planningRelations } from './planningRelations';
 import type { Condition, State } from './types';
 
@@ -9,13 +10,13 @@ export const nodeLabels = {
   preparation: '准备目标',
   goal: '目标',
   condition: '等待条件',
-};
+} as const;
 
 const conditionStatus = {
   waiting: '等待结果',
   met: '条件已满足',
   unmet: '条件未满足',
-} satisfies Record<Condition['status'], string>;
+} as const satisfies Record<Condition['status'], string>;
 
 export type DiagramNode = {
   key: string;
@@ -132,6 +133,7 @@ export function buildDiagram(
   state: State,
   groupId: number | null = null,
   expandedGroups: ReadonlySet<number> = new Set(),
+  t: Translate = chinese,
 ): WorkflowGraph {
   const nodes = new Map<string, DiagramNode>();
   const { scopes, actionGoals } = planningRelations(state);
@@ -141,16 +143,16 @@ export function buildDiagram(
     const progress =
       a.targetAmount === null
         ? a.done
-          ? '已完成'
-          : '待完成'
-        : `${a.done ? '已达标' : '累计'} ${a.totalAmount}/${a.targetAmount} ${a.unit}`.trim();
+          ? t('已完成')
+          : t('待完成')
+        : `${a.done ? t('已达标') : t('累计')} ${a.totalAmount}/${a.targetAmount} ${a.unit}`.trim();
     nodes.set(key, {
       key,
       kind: 'action',
       parentId: a.groupId,
       title: a.title,
       month: a.scheduledMonth,
-      status: goals.size ? progress : `${progress} · 未关联目标`,
+      status: goals.size ? progress : `${progress} · ${t('未关联目标')}`,
     });
   }
   for (const group of state.groups) {
@@ -162,7 +164,9 @@ export function buildDiagram(
       kind: 'group',
       title: group.title,
       month: group.month,
-      status: group.total ? `已完成 ${group.completed}/${group.total} 项行动` : '尚无行动',
+      status: group.total
+        ? `${t('已完成')} ${group.completed}/${actionCount(t, group.total)}`
+        : t('尚无行动'),
     });
   }
 
@@ -174,7 +178,9 @@ export function buildDiagram(
       kind: preparations.has(goal.id) ? 'preparation' : 'goal',
       month: goal.month,
       title: goal.title,
-      status: goal.total ? `已完成 ${goal.completed}/${goal.total} 项行动` : '尚未关联行动',
+      status: goal.total
+        ? `${t('已完成')} ${goal.completed}/${actionCount(t, goal.total)}`
+        : t('尚未关联行动'),
     });
   }
   for (const c of state.conditions) {
@@ -184,7 +190,7 @@ export function buildDiagram(
       kind: 'condition',
       month: c.month,
       title: c.title,
-      status: conditionStatus[c.status],
+      status: t(conditionStatus[c.status]),
       result: c.result,
     });
   }
@@ -220,8 +226,8 @@ export function buildDiagram(
         const detail =
           kind === 'action' && source.kind === 'group'
             ? count
-              ? `组内 ${count} 项行动计入目标进度`
-              : '已关联目标 · 尚无贡献行动'
+              ? t('组内 {count} 项行动计入目标进度', { count })
+              : t('已关联目标 · 尚无贡献行动')
             : description;
         edges.set(pair, {
           from: sourceKey,
@@ -233,7 +239,7 @@ export function buildDiagram(
       }
     }
   }
-  for (const edge of state.dependencies) connect(edge.from, edge.to, 'dependency', '先后顺序');
+  for (const edge of state.dependencies) connect(edge.from, edge.to, 'dependency', t('先后顺序'));
   // Older plans store a shared goal on every action rather than on the group.
   // Intersect member goals bottom-up so both representations have the same exits.
   const sharedGoals = new Map<number, Set<number>>();
@@ -259,20 +265,20 @@ export function buildDiagram(
     const inherited = group.parentId === null ? undefined : sharedGoals.get(group.parentId);
     for (const goal of sharedGoals.get(group.id) ?? [])
       if (!inherited?.has(goal))
-        connect(`group-${group.id}`, `goal-${goal}`, 'action', '计入目标进度');
+        connect(`group-${group.id}`, `goal-${goal}`, 'action', t('计入目标进度'));
   }
   for (const action of state.actions) {
     const inherited = action.groupId === null ? undefined : sharedGoals.get(action.groupId);
     for (const goal of actionGoals.get(action.id) ?? [])
       if (!inherited?.has(goal))
-        connect(`action-${action.id}`, `goal-${goal}`, 'action', '计入目标进度');
+        connect(`action-${action.id}`, `goal-${goal}`, 'action', t('计入目标进度'));
   }
   for (const c of state.conditions) {
     const key = `condition-${c.id}`;
-    const status = conditionStatus[c.status];
+    const status = t(conditionStatus[c.status]);
     if (c.preparationGoalId !== null)
-      connect(`goal-${c.preparationGoalId}`, key, 'condition', `当前准备 · ${status}`);
-    connect(key, `goal-${c.goalId}`, 'condition', `等待条件 · ${status}`);
+      connect(`goal-${c.preparationGoalId}`, key, 'condition', `${t('当前准备')} · ${status}`);
+    connect(key, `goal-${c.goalId}`, 'condition', `${t('等待条件')} · ${status}`);
   }
   return arrange(visible, [...edges.values()]);
 }

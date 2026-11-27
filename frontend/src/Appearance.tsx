@@ -1,3 +1,6 @@
+import { flushSync } from 'react-dom';
+import { useLanguage } from './Language';
+import type { Message } from './i18n';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   applyTheme,
@@ -42,9 +45,11 @@ function ColorField({
   onChange: (value: string | undefined) => void;
   auto?: boolean;
 }) {
+  const { t, locale } = useLanguage();
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
-  const label = colorLabels[role];
+  const label = t(colorLabels[role]);
+  const prefix = label + (locale === 'en' ? ' ' : '');
   return (
     <div className="color-field">
       <label htmlFor={'hex-' + role}>{label}</label>
@@ -53,18 +58,18 @@ function ColorField({
           type="button"
           className="auto-color"
           aria-pressed={auto}
-          aria-label={label + '自动'}
+          aria-label={prefix + t('自动')}
           onClick={() => {
             onChange(undefined);
             setText(value);
           }}
         >
-          自动
+          {t('自动')}
         </button>
       )}
       <span className="color-input">
         <input
-          aria-label={label + '选色器'}
+          aria-label={prefix + t('选色器')}
           type="color"
           value={value}
           onChange={(e) => {
@@ -77,7 +82,7 @@ function ColorField({
           aria-label={label + ' HEX'}
           value={text}
           pattern="#[a-fA-F0-9]{6}"
-          title="请输入 # 和六位十六进制色值"
+          title={t('请输入 # 和六位十六进制色值')}
           maxLength={7}
           required
           spellCheck={false}
@@ -103,13 +108,15 @@ function Editor({
   onClose: () => void;
   onSave: (value: Preferences) => void;
 }) {
+  const { locale, setLocale, t } = useLanguage();
+  const [tab, setTab] = useState<'language' | 'appearance'>('language');
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>(settings.mode);
   const [selected, setSelected] = useState(settings.selected);
   const [theme, setTheme] = useState<Theme>(() => getTheme(settings));
   const [copy, setCopy] = useState(false);
   const [name, setName] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Message | ''>('');
   const [revision, setRevision] = useState(0);
   const scheme = resolveScheme(mode, dark);
   const colors = theme[scheme];
@@ -131,6 +138,7 @@ function Editor({
     setRevision((n) => n + 1);
   }
   function edit(role: ColorRole, value: string | undefined) {
+    setError('');
     const next: Palette = { ...colors };
     if (value) next[role] = value;
     else if (role === 'sidebar' || role === 'surface' || role === 'border') delete next[role];
@@ -142,7 +150,21 @@ function Editor({
     ['前景与侧栏', derived.fg, derived.sidebar, 4.5],
     ['强调色与选中背景', derived.accent, derived.selection, 4.5],
   ] as const;
-  function save() {
+  function reveal(input: HTMLInputElement) {
+    flushSync(() => setTab('appearance'));
+    const advanced = input.closest('details');
+    if (advanced) advanced.open = true;
+    input.focus();
+  }
+  function save(form: HTMLFormElement) {
+    const invalid = form.querySelector<HTMLInputElement>('input:invalid');
+    if (invalid) {
+      setError(
+        invalid.id === 'theme-name' ? '请输入未使用的主题名称。' : '请输入 # 和六位十六进制色值',
+      );
+      reveal(invalid);
+      return;
+    }
     const latest = readPreferences();
     const target = needsName ? name.trim() : selected;
     if (
@@ -150,6 +172,8 @@ function Editor({
       (!target || target === desktopName || latest.themes.some((t) => t.name === target))
     ) {
       setError('请输入未使用的主题名称。');
+      const input = form.querySelector<HTMLInputElement>('#theme-name');
+      if (input) reveal(input);
       return;
     }
     const themes = [...latest.themes];
@@ -159,11 +183,11 @@ function Editor({
       if (index < 0) themes.push(saved);
       else themes[index] = saved;
     }
-    const result = { mode, selected: target, themes };
+    const result = { locale, mode, selected: target, themes };
     try {
       writePreferences(result);
     } catch {
-      setError('浏览器无法保存外观设置。请允许本地存储后重试。');
+      setError('浏览器无法保存设置。请允许本地存储后重试。');
       return;
     }
     onSave(result);
@@ -185,6 +209,7 @@ function Editor({
       ref={dialog}
       className="appearance-panel"
       data-scheme={scheme}
+      data-tab={tab}
       aria-labelledby="appearance-title"
       onCancel={(e) => {
         e.preventDefault();
@@ -192,25 +217,87 @@ function Editor({
       }}
     >
       <form
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          save();
+          save(e.currentTarget);
         }}
       >
         <header>
-          <h2 id="appearance-title">外观</h2>
+          <h2 id="appearance-title">{t('设置')}</h2>
           <button
             type="button"
             className="close-appearance"
-            aria-label="关闭外观"
+            aria-label={t('关闭设置')}
             onClick={onClose}
           >
             ×
           </button>
         </header>
-        <div className="appearance-body">
+        <div className="settings-tabs" role="tablist" aria-label={t('设置')}>
+          {(['language', 'appearance'] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={'tab-' + id}
+              aria-selected={tab === id}
+              aria-controls={'panel-' + id}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => setTab(id)}
+              onKeyDown={(event) => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                event.preventDefault();
+                const next =
+                  event.key === 'Home'
+                    ? 'language'
+                    : event.key === 'End'
+                      ? 'appearance'
+                      : id === 'language'
+                        ? 'appearance'
+                        : 'language';
+                setTab(next);
+                dialog.current?.querySelector<HTMLButtonElement>('#tab-' + next)?.focus();
+              }}
+            >
+              {t(id === 'language' ? '语言' : '外观')}
+            </button>
+          ))}
+        </div>
+        <div
+          role="tabpanel"
+          id="panel-language"
+          aria-labelledby="tab-language"
+          className="appearance-body"
+          hidden={tab !== 'language'}
+        >
+          <fieldset className="language-options">
+            <legend>{t('界面语言')}</legend>
+            {(['zh-Hans', 'en'] as const).map((id) => (
+              <label key={id} lang={id}>
+                <input
+                  type="radio"
+                  name="language"
+                  checked={locale === id}
+                  onChange={() => setLocale(id)}
+                />
+                {id === 'en' ? 'English' : '简体中文'}
+              </label>
+            ))}
+          </fieldset>
+        </div>
+        <div
+          role="tabpanel"
+          id="panel-appearance"
+          onInput={() => {
+            if (error) setError('');
+          }}
+          aria-labelledby="tab-appearance"
+          className="appearance-body"
+          hidden={tab !== 'appearance'}
+        >
           <fieldset className="mode-picks">
-            <legend>模式</legend>
+            <legend>{t('模式')}</legend>
             {modes.map(([id, label]) => (
               <label key={id}>
                 <input
@@ -224,25 +311,25 @@ function Editor({
                   <i />
                   <i />
                 </span>
-                <span>{label}</span>
+                <span>{t(label)}</span>
               </label>
             ))}
           </fieldset>
           <label className="preset-row">
-            主题
+            {t('主题')}
             <select value={selected} onChange={(e) => select(e.target.value)}>
-              <option>{desktopName}</option>
+              <option value={desktopName}>{t('桌面工作台')}</option>
               {settings.themes.map((t) => (
                 <option key={t.name}>{t.name}</option>
               ))}
             </select>
           </label>
-          <h3>{scheme === 'dark' ? '深色' : '浅色'}配色</h3>
+          <h3>{t(scheme === 'dark' ? '深色配色' : '浅色配色')}</h3>
           {field('accent')}
           {field('bg')}
           {field('fg')}
           <details>
-            <summary>高级设置</summary>
+            <summary>{t('高级设置')}</summary>
             {field('sidebar')}
             {field('surface')}
             {field('border')}
@@ -251,7 +338,8 @@ function Editor({
             .filter(([, a, b, threshold]) => contrast(a, b) < threshold)
             .map(([label]) => (
               <p className="contrast-note" key={label}>
-                {label}对比度偏低
+                {t(label)}
+                {t('对比度偏低')}
               </p>
             ))}
           <div className="theme-actions">
@@ -262,18 +350,19 @@ function Editor({
                 setMode('system');
               }}
             >
-              恢复默认
+              {t('恢复默认')}
             </button>
             {!needsName && (
               <button type="button" onClick={() => setCopy(true)}>
-                另存为新主题
+                {t('另存为新主题')}
               </button>
             )}
           </div>
           {needsName && (
             <label className="preset-row">
-              主题名称
+              {t('主题名称')}
               <input
+                id="theme-name"
                 required
                 maxLength={48}
                 value={name}
@@ -284,14 +373,18 @@ function Editor({
               />
             </label>
           )}
-          {error && <p role="alert">{error}</p>}
         </div>
+        {error && (
+          <p className="settings-error" role="alert">
+            {t(error)}
+          </p>
+        )}
         <footer>
           <button type="button" onClick={onClose}>
-            取消
+            {t('取消')}
           </button>
           <button className="save-appearance" type="submit">
-            保存
+            {t('保存')}
           </button>
         </footer>
       </form>
@@ -299,7 +392,8 @@ function Editor({
   );
 }
 
-export function Appearance() {
+export function Settings() {
+  const { t, setLocale } = useLanguage();
   const [settings, setSettings] = useState(initialPreferences);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -316,20 +410,28 @@ export function Appearance() {
       <button
         ref={trigger}
         type="button"
-        className="text-button"
+        className="rail-settings"
         aria-haspopup="dialog"
         onClick={() => {
-          setSettings(readPreferences());
+          const latest = readPreferences();
+          setSettings(latest);
+          setLocale(latest.locale ?? 'zh-Hans');
           setOpen(true);
         }}
       >
-        外观
+        <span className="gear-icon" aria-hidden="true">
+          ⚙︎
+        </span>
+        {t('设置')}
       </button>
       {open && (
         <Editor
           settings={settings}
           dark={dark}
-          onClose={close}
+          onClose={() => {
+            setLocale(settings.locale ?? 'zh-Hans');
+            close();
+          }}
           onSave={(value) => {
             setSettings(value);
             close();
