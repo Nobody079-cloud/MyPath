@@ -5,3 +5,7 @@
 /.prettierrc.json
 /AGENTS.md
 /docs/
+
+# Finder metadata and local VS Code workspace settings.
+.DS_Store
+/.vscode/
