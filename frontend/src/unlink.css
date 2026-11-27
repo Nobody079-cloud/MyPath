@@ -1,0 +1,33 @@
+.workflow-lines .unlink-target .workflow-edge {
+  stroke: var(--accent);
+  stroke-width: 3;
+  pointer-events: none;
+}
+.workflow-lines .arrow-head.unlink {
+  fill: var(--accent);
+}
+.unlink-hit {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.unlink-target:is(:hover, :focus-visible) .workflow-edge {
+  stroke-width: 5;
+}
+.unlink-dialog p,
+.unlink-dialog legend {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.unlink-dialog fieldset > label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.unlink-dialog [role='alert'] {
+  color: var(--danger);
+}

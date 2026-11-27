@@ -58,6 +58,7 @@ export function Workflow({ state, groupId = null, busy, onDependency }: Workflow
         scopeKey={groupId === null ? 'overview' : `group-${groupId}`}
         busy={busy}
         onLink={(from, to) => onDependency(from, to, 'save')}
+        onUnlink={(from, to) => onDependency(from, to, 'remove')}
         expanded={expanded}
         groupNames={groupNames}
         onOpenGroup={(id) =>
@@ -88,20 +89,7 @@ export function Workflow({ state, groupId = null, busy, onDependency }: Workflow
           {connections.length > 0 && (
             <ul>
               {connections.map((edge) => (
-                <li key={`${edge.from}/${edge.to}`}>
-                  {edge.label}
-                  {state.dependencies.some(
-                    (link) => link.from === edge.from && link.to === edge.to,
-                  ) && (
-                    <button
-                      className="text-button"
-                      disabled={busy}
-                      onClick={() => onDependency(edge.from, edge.to, 'remove')}
-                    >
-                      {t('移除连线')}
-                    </button>
-                  )}
-                </li>
+                <li key={`${edge.from}/${edge.to}`}>{edge.label}</li>
               ))}
             </ul>
           )}

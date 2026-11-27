@@ -96,7 +96,169 @@ test('draw arrows in either direction and expand the group between its prerequis
   await page.getByRole('button', { name: '任务组详情', exact: true }).click();
   await expect(page).toHaveURL(new RegExp('#groups/' + groupId + '/details$'));
   await page.goto('/#groups/' + groupId);
-  await card(b).click();
-  await page.getByRole('button', { name: '移除连线' }).click();
+  await page.getByRole('button', { name: '记录读数节点选项' }).click();
+  await page.getByRole('button', { name: '取消指向' }).click();
+  await edge(a, b).press('Enter');
+  const confirm = page.getByRole('dialog', { name: '确认取消指向' });
+  await expect(confirm).toContainText('校准仪器 → 记录读数');
+  await confirm.getByRole('button', { name: '确认取消指向' }).click();
   await expect(edge(a, b)).toHaveCount(0);
+});
+
+test('select and confirm one underlying dependency on a folded arrow, or leave without changes', async ({
+  page,
+  request,
+}) => {
+  const month = '2060-07';
+  async function create(op: string, data: object) {
+    const response = await request.post('/api/command', { data: { op, data } });
+    await expect(response).toBeOK();
+    return Number((await response.json()).id);
+  }
+  const goal = await create('goal.save', { title: '归档验收', month });
+  const group = await create('group.save', {
+    title: '封装检查',
+    month,
+    count: 0,
+    weightPercent: 100,
+    goalIds: [goal],
+  });
+  const input =
+    'action-' + (await create('action.save', { title: '备好样品', month, goalIds: [] }));
+  const first =
+    'action-' + (await create('action.save', { title: '检查外观', groupId: group, goalIds: [] }));
+  const second =
+    'action-' + (await create('action.save', { title: '复核读数', groupId: group, goalIds: [] }));
+  const outputGroup = await create('group.save', {
+    title: '提交验收',
+    month,
+    count: 0,
+    goalIds: [],
+  });
+  const out = 'group-' + outputGroup;
+  const target =
+    'action-' +
+    (await create('action.save', { title: '签收报告', groupId: outputGroup, goalIds: [] }));
+  const grp = 'group-' + group;
+  await create('dependency.save', { from: input, to: first });
+  await create('dependency.save', { from: input, to: second });
+  await create('dependency.save', { from: grp, to: out });
+  await create('dependency.save', { from: first, to: target });
+  await page.goto('/#workflow');
+  const menu = (name: string) => page.getByRole('button', { name: name + '节点选项', exact: true });
+  const remove = page.getByRole('button', { name: '取消指向', exact: true });
+  const incoming = page.locator(`[data-from="${input}"][data-to="${grp}"]`);
+  const chosen = page.getByRole('dialog', { name: '确认取消指向' });
+  const confirm = chosen.getByRole('button', { name: '确认取消指向' });
+  const derived = page.locator(`[data-from="${grp}"][data-to="goal-${goal}"]`);
+  await expect(derived).toHaveCount(1);
+  await menu('归档验收').click();
+  await expect(remove).toBeDisabled();
+  await expect(remove).toHaveAttribute('title', '此节点没有手动连线');
+  await menu('封装检查').click();
+  await remove.click();
+  await expect(page.locator('[data-unlink-target]')).toHaveCount(2);
+  await expect(derived).not.toHaveAttribute('data-unlink-target', '');
+  const blank = await page.locator('.workflow-scroll').evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    for (let y = rect.top + 8; y < Math.min(rect.bottom, innerHeight) - 8; y += 20) {
+      for (let x = rect.left + 8; x < Math.min(rect.right, innerWidth) - 8; x += 20) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit?.matches('.workflow-scroll,.workflow-world,.workflow-sheet,.workflow-map')) {
+          return { x, y };
+        }
+      }
+    }
+    throw new Error('Expected a blank portion of canvas');
+  });
+  await page.mouse.click(blank.x, blank.y);
+  await expect(page.locator('[data-unlink-target]')).toHaveCount(0);
+  const zoomOut = page.getByRole('button', { name: '缩小', exact: true });
+  for (let i = 0; i < 3; i++) await zoomOut.click();
+  await expect(page.getByRole('group', { name: '画布缩放' })).toContainText('51.2%');
+  await menu('封装检查').click();
+  await remove.click();
+  const hit = incoming.locator('.unlink-hit');
+  await hit.scrollIntoViewIfNeeded();
+  const point = await hit.evaluate((el) => {
+    if (!(el instanceof SVGPathElement)) throw new Error('Expected interactive path');
+    const matrix = el.getScreenCTM();
+    if (!matrix) throw new Error('Missing path transform');
+    for (let i = 1; i < 20; i++) {
+      const p = el.getPointAtLength((el.getTotalLength() * i) / 20).matrixTransform(matrix);
+      // Hit several screen pixels beside the visible stroke at half scale.
+      for (const [dx, dy] of [
+        [0, 6],
+        [6, 0],
+      ]) {
+        if (document.elementFromPoint(p.x + dx, p.y + dy) === el)
+          return { x: p.x + dx, y: p.y + dy };
+      }
+    }
+    throw new Error('Expected clickable part of projected arrow');
+  });
+  await page.mouse.click(point.x, point.y);
+  await expect(confirm).toBeDisabled();
+  await chosen.getByRole('radio', { name: '备好样品 → 检查外观' }).check();
+  await chosen.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(incoming).toHaveAttribute('role', 'button');
+  await incoming.press('Enter');
+  await chosen.getByRole('radio', { name: '备好样品 → 复核读数' }).check();
+  await page.route(
+    '**/api/command',
+    (route) => route.fulfill({ status: 503, json: { error: '请求失败' } }),
+    { times: 1 },
+  );
+  await confirm.click();
+  await expect(chosen.getByRole('alert')).toContainText('取消指向失败');
+  let resumeRetry!: () => void;
+  const retry = new Promise<void>((resolve) => (resumeRetry = resolve));
+  await page.route(
+    '**/api/command',
+    async (route) => {
+      await retry;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await confirm.click();
+  try {
+    await expect(confirm).toBeDisabled();
+    await expect(chosen.getByRole('alert')).toHaveCount(0);
+  } finally {
+    resumeRetry();
+  }
+  await expect(chosen).toHaveCount(0);
+  await expect(incoming).toHaveAttribute('role', 'img');
+  const state = await (await request.get('/api/state')).json();
+  expect(state.dependencies).toEqual(
+    expect.arrayContaining([
+      { from: input, to: first },
+      { from: grp, to: out },
+    ]),
+  );
+  expect(state.dependencies).not.toContainEqual({ from: input, to: second });
+  await page.reload();
+  await expect(incoming).toHaveCount(1);
+  await expect(page.locator(`[data-from="${grp}"][data-to="goal-${goal}"]`)).toHaveCount(1);
+
+  // An expanded group-to-group dependency and a direct member dependency can share one arrow.
+  await page.locator(`[data-workflow-node="${grp}"]`).press('Enter');
+  await page.locator(`[data-workflow-node="${out}"]`).press('Enter');
+  const shared = page.locator(`[data-from="${first}"][data-to="${target}"]`);
+  const otherProjection = page.locator(`[data-from="${second}"][data-to="${target}"]`);
+  await expect(otherProjection).toHaveCount(1);
+  await menu('检查外观').click();
+  await remove.click();
+  await shared.press('Enter');
+  await expect(chosen.getByRole('radio', { name: '检查外观 → 签收报告' })).toBeVisible();
+  await chosen.getByRole('radio', { name: '封装检查 → 提交验收' }).check();
+  await confirm.click();
+  await expect(chosen).toHaveCount(0);
+  await expect(otherProjection).toHaveCount(0);
+  await expect(shared).toHaveCount(1);
+  const after = await (await request.get('/api/state')).json();
+  expect(after.dependencies).toEqual(
+    state.dependencies.filter((d: { from: string; to: string }) => d.from !== grp || d.to !== out),
+  );
 });

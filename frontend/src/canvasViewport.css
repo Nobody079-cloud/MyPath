@@ -1,0 +1,84 @@
+.workflow-scroll {
+  touch-action: none;
+  cursor: grab;
+  overflow-anchor: none;
+  scroll-behavior: auto;
+  user-select: none;
+}
+.workflow-scroll[data-panning='true'] {
+  cursor: grabbing;
+}
+.workflow-world {
+  box-sizing: content-box;
+  width: max-content;
+  padding: max(1024px, 100vmax);
+}
+.workflow-world .workflow-sheet {
+  min-width: 0;
+}
+.workflow-ruler {
+  position: relative;
+  flex: 0 0 44px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.workflow-ruler time,
+.workflow-ruler-tick {
+  position: absolute;
+}
+.workflow-ruler-year {
+  top: 2px;
+  padding-inline: 2px;
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 650;
+}
+.workflow-ruler[data-density='years'] .workflow-ruler-year {
+  top: 11px;
+}
+.workflow-ruler-month {
+  bottom: 6px;
+  padding-inline: 2px;
+  font-size: 11px;
+}
+.workflow-ruler-tick {
+  bottom: 0;
+  height: 5px;
+  border-left: 1px solid var(--muted);
+}
+.workflow-ruler-offscreen {
+  top: 10px;
+  font-size: 12px;
+}
+.workflow-ruler-offscreen.after {
+  right: 8px;
+}
+.workflow-ruler-offscreen.before {
+  left: 8px;
+}
+.workflow-ruler-offscreen.after::after {
+  content: ' →';
+}
+.workflow-ruler-offscreen.before::before {
+  content: '← ';
+}
+.workflow-zoom {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  margin-right: auto;
+}
+.workflow-zoom button {
+  min-width: 30px;
+  min-height: 30px;
+}
+.workflow-zoom output {
+  min-width: 4ch;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

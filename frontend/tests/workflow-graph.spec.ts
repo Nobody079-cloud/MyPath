@@ -117,6 +117,11 @@ test('specific cross-group edges keep their endpoints after expansion and collap
   };
   const folded = buildDiagram(crossing);
   expectEdges(folded, ['action-1/group-1', 'group-1/goal-1']);
+  expect(folded.edges.find((edge) => edge.to === 'group-1')?.dependencies).toEqual([
+    { from: 'action-1', to: 'action-3', label: 'A1 → A3' },
+    { from: 'action-1', to: 'action-4', label: 'A1 → A4' },
+  ]);
+  expect(folded.edges.find((edge) => edge.to === 'goal-1')?.dependencies).toEqual([]);
   const open = buildDiagram(crossing, null, new Set([1, 2]));
   expectEdges(open, [
     'action-1/action-3',
@@ -139,6 +144,24 @@ test('native layout packs independent group members into distinct rows and colum
   expect(new Set(positions.map((p) => `${p.x},${p.y}`)).size).toBe(20);
   expect(new Set(positions.map((p) => p.x)).size).toBeGreaterThan(1);
   expect(new Set(positions.map((p) => p.y)).size).toBeGreaterThan(1);
+});
+
+test('removing overlapping dependencies leaves the underlying goal contribution visible', () => {
+  const groupLink = { from: 'group-1', to: 'goal-1' };
+  const memberLink = { from: 'action-2', to: 'goal-1' };
+  const plan = { ...state, groups: [group(1, null, [1])], actions: [action(2, 1)] };
+  for (const expanded of [false, true]) {
+    const visibleSource = expanded ? 'action-2' : 'group-1';
+    const open = new Set(expanded ? [1] : []);
+    for (const remaining of [[groupLink, memberLink], [memberLink], []]) {
+      const graph = buildDiagram({ ...plan, dependencies: remaining }, null, open);
+      expectEdges(graph, [visibleSource + '/goal-1']);
+      const [edge] = graph.edges;
+      expect(edge.dependencies.map(({ from, to }) => ({ from, to }))).toEqual(remaining);
+      expect(edge.kind).toBe(remaining.length ? 'dependency' : 'action');
+      if (!remaining.length) expect(edge.label).toContain('计入目标进度');
+    }
+  }
 });
 
 test('legacy per-action links route common goals through group exits and preserve partial goals', () => {

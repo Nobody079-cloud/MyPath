@@ -42,6 +42,14 @@ class ValidationTests(unittest.TestCase):
         self.assertIn('设置 → 语言', (ROOT / 'README.md').read_text())
         self.assertIn('Settings → Language', (ROOT / 'README.en.md').read_text())
 
+    def test_canvas_controls_in_both_guides(self):
+        catalog = json.loads((ROOT / 'frontend/src/en.json').read_text())
+        chinese = (ROOT / 'README.md').read_text()
+        english = (ROOT / 'README.en.md').read_text()
+        for control in ('适合全图', '取消指向'):
+            self.assertIn(control, chinese)
+            self.assertIn(catalog[control], english)
+
     def test_json_and_lockfile(self):
         paths = list((ROOT / 'frontend').glob('*.json'))
         for path in paths:

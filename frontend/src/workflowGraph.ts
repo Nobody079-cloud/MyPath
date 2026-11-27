@@ -36,6 +36,7 @@ export interface Connection {
   kind: 'group' | 'action' | 'condition' | 'dependency';
   description: string;
   label: string;
+  dependencies: { from: string; to: string; label: string }[];
 }
 
 export interface WorkflowGraph {
@@ -218,7 +219,16 @@ export function buildDiagram(
       for (const targetKey of targets) {
         if (sourceKey === targetKey) continue;
         const pair = `${sourceKey}/${targetKey}`;
-        if (edges.has(pair)) continue;
+        const original = kind === 'dependency' && {
+          from,
+          to,
+          label: `${nodes.get(from)?.title} → ${nodes.get(to)?.title}`,
+        };
+        const existing = edges.get(pair);
+        if (existing) {
+          if (original) existing.dependencies.push(original);
+          continue;
+        }
         const source = visible.get(sourceKey);
         const target = visible.get(targetKey);
         if (!source || !target) continue;
@@ -235,6 +245,7 @@ export function buildDiagram(
           kind,
           description: detail,
           label: `${source.title} → ${target.title} · ${detail}`,
+          dependencies: original ? [original] : [],
         });
       }
     }

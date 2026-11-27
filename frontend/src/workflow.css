@@ -85,30 +85,6 @@
 .workflow-sheet {
   min-width: 100%;
 }
-.workflow-months {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  height: 42px;
-  background: var(--surface-alt);
-  border-bottom: 1px solid var(--border);
-}
-.workflow-months > div {
-  position: absolute;
-  bottom: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  letter-spacing: 0.06em;
-  font-variant-numeric: tabular-nums;
-  border-bottom: 1px solid var(--border);
-}
-.workflow-months time {
-  position: relative;
-  top: 3px;
-  background: var(--surface-alt);
-  padding-right: 9px;
-}
 .workflow-map {
   position: relative;
 }
@@ -345,4 +321,52 @@
   color: var(--fg);
   padding: 5px 10px;
   text-align: left;
+}
+.workflow-node[data-detail='compact'] .workflow-type time,
+.workflow-node[data-detail='title'] :is(.workflow-type, .workflow-status),
+.workflow-node[data-detail='square'] > * {
+  display: none;
+}
+.workflow-node[data-detail='title'] {
+  padding-right: 34px;
+}
+.workflow-node[data-detail='compact'] .workflow-status {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workflow-node[data-detail='square'] {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--muted);
+  box-shadow: none;
+}
+.workflow-node:is(.group, .preparation)[data-detail='square'] {
+  background: var(--dependency);
+}
+.workflow-node.goal[data-detail='square'] {
+  background: var(--fg);
+}
+.workflow-node.condition[data-detail='square'] {
+  background: var(--warning);
+}
+.workflow-node-menu[data-detail='square'] {
+  visibility: hidden;
+  transform-origin: left top;
+}
+.workflow-node[data-detail='square']:is(:hover, :focus, [aria-pressed='true'])
+  + .workflow-node-menu,
+.workflow-node-menu[data-detail='square']:is(:hover, :focus-within, [data-open='true']) {
+  visibility: visible;
+}
+.workflow-node-menu[data-detail='square'] .workflow-menu-toggle {
+  height: 20px;
+  width: 24px;
+  background: var(--surface);
+  border-radius: 4px;
+}
+.workflow-node-options {
+  transform-origin: right top;
 }

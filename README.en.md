@@ -43,6 +43,10 @@ To draw a dependency, open the card menu (**⋯ → Link**). Choose **To a succe
 
 Drag a card to reposition it. **Arrange automatically** arranges cards by month and dependency. **Restore** returns to the last saved positions, and **Save position** saves the current arrangement. The same controls in a card’s menu apply to that card alone. The browser stores separate layouts for the overview and each group. Drag the lower-right handle to resize the canvas or select **Default size** for its default size.
 
+Zoom with the canvas controls or a trackpad pinch. As you zoom out, cards hide details in stages until each is a small square. The timeline stays above the canvas and follows horizontal movement. Month labels thin out until only years remain. Drag the background to pan, or choose **Fit diagram** to see the whole chain.
+
+To remove a dependency, open a card’s menu and select **Remove connection**. Click a highlighted arrow and confirm. If several connections share that arrow, choose the connection to remove. Click the background to leave selection mode.
+
 ## Run the tests
 
 After installing the frontend dependencies, install the project-local Chromium browser once, then run the full suite:

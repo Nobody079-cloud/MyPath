@@ -1,5 +1,9 @@
 import { monthText } from './i18n';
+import { CanvasSheet, useCanvasViewport } from './canvasViewport';
+import { WorkflowRuler } from './WorkflowRuler';
 import { useLanguage } from './Language';
+import { UnlinkDialog } from './UnlinkDialog';
+import './unlink.css';
 import {
   Fragment,
   useEffect,
@@ -9,7 +13,14 @@ import {
   type PointerEvent,
   type KeyboardEvent,
 } from 'react';
-import { cardHeight, cardWidth, nodeLabels, type WorkflowGraph } from './workflowGraph';
+import {
+  cardHeight,
+  cardWidth,
+  nodeLabels,
+  type Connection,
+  type WorkflowGraph,
+} from './workflowGraph';
+import { edgePath } from './workflowEdgePath';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -32,7 +43,15 @@ const directions: Record<string, Point | undefined> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 },
 };
-const edgeKinds = ['group', 'action', 'condition', 'dependency'] as const;
+const edgeKinds = ['group', 'action', 'condition', 'dependency', 'unlink'] as const;
+function cardAtZoom(zoom: number) {
+  if (zoom >= 0.85) return { detail: 'full', width: cardWidth, height: cardHeight };
+  if (zoom >= 0.65) return { detail: 'compact', width: cardWidth, height: 74 };
+  if (zoom >= 0.35) return { detail: 'title', width: cardWidth, height: 48 };
+  // Keep isolated markers large enough to pick without covering adjacent rows on very large maps.
+  const side = Math.min(cardHeight, 18 / zoom);
+  return { detail: 'square', width: side, height: side };
+}
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
@@ -78,29 +97,12 @@ function initialLayout(key: string) {
   }
 }
 
-function edgePath(a: Point, b: Point) {
-  const startX = a.x + cardWidth;
-  const endX = b.x;
-  const startY = a.y + cardHeight / 2;
-  const endY = b.y + cardHeight / 2;
-  const gap = endX - startX;
-  if (gap >= 28) {
-    const bend = Math.min(112, gap / 2);
-    return `M ${startX} ${startY} C ${startX + bend} ${startY}, ${endX - bend} ${endY}, ${endX} ${endY}`;
-  }
-  // Route reverse links through the row gap, or below both cards if they share a row.
-  const lane =
-    Math.abs(a.y - b.y) >= cardHeight + 24
-      ? (startY + endY) / 2
-      : Math.max(a.y, b.y) + cardHeight + 16;
-  return `M ${startX} ${startY} C ${startX + wireGutter} ${startY}, ${startX + wireGutter} ${lane}, ${startX} ${lane} H ${endX} C ${endX - wireGutter} ${lane}, ${endX - wireGutter} ${endY}, ${endX} ${endY}`;
-}
-
 interface CanvasProps {
   busy: boolean;
   expanded: ReadonlySet<number>;
   groupNames: ReadonlyMap<number, string>;
   onLink: (from: string, to: string) => Promise<boolean>;
+  onUnlink: (from: string, to: string) => Promise<boolean>;
   graph: WorkflowGraph;
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
@@ -126,20 +128,22 @@ function Canvas({
   expanded,
   groupNames,
   onLink,
+  onUnlink,
 }: Omit<CanvasProps, 'scopeKey'> & { storageKey: string }) {
   const { t, locale } = useLanguage();
   const marker = useId();
   const frame = useRef<HTMLDivElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+  const { scroller, sheet, zoom, canZoomIn, canZoomOut, changeZoom, panEvents } =
+    useCanvasViewport();
   const map = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
-  const animation = useRef(0);
   const suppressClick = useRef(false);
   const [layout, setLayout] = useState(() => initialLayout(storageKey));
   // A null draft selects the computed native position, even if a saved override exists.
   const [draft, setDraft] = useState<Record<string, Point | null>>({});
   const [choosingDirection, setChoosingDirection] = useState(false);
   const [link, setLink] = useState<{ key: string; direction: 'out' | 'in' } | null>(null);
+  const [unlink, setUnlink] = useState<{ key: string; edge: string | null } | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null);
   const pendingGroup = useRef<{ id: number; timer: number } | null>(null);
   const [preview, setPreview] = useState<Change | null>(null);
@@ -161,7 +165,6 @@ function Canvas({
     window.addEventListener('storage', sync);
     return () => {
       window.removeEventListener('storage', sync);
-      cancelAnimationFrame(animation.current);
       window.clearTimeout(pendingGroup.current?.timer);
     };
   }, [storageKey]);
@@ -221,6 +224,10 @@ function Canvas({
   }
 
   const size = preview?.kind === 'size' ? preview.size : layout.size;
+  const card = cardAtZoom(zoom);
+  const offsetX = (cardWidth - card.width) / 2;
+  const offsetY = (cardHeight - card.height) / 2;
+  const cardOrigin = (p: Point) => ({ x: p.x + offsetX, y: p.y + offsetY });
   const positions: WorkflowGraph['positions'] = new Map();
   let width = graph.width;
   let height = graph.height;
@@ -259,7 +266,7 @@ function Canvas({
         ...base,
         kind: 'node',
         key,
-        offset: { x: start.x - rect.left - p.x, y: start.y - rect.top - p.y },
+        offset: { x: (start.x - rect.left) / zoom - p.x, y: (start.y - rect.top) / zoom - p.y },
       };
     } else {
       const rect = frame.current.getBoundingClientRect();
@@ -285,8 +292,8 @@ function Canvas({
         kind: 'node',
         key: g.key,
         point: {
-          x: Math.max(0, Math.round(g.cursor.x - rect.left - g.offset.x)),
-          y: Math.max(0, Math.round(g.cursor.y - rect.top - g.offset.y)),
+          x: Math.max(0, (g.cursor.x - rect.left) / zoom - g.offset.x),
+          y: Math.max(0, (g.cursor.y - rect.top) / zoom - g.offset.y),
         },
       };
     } else {
@@ -300,26 +307,10 @@ function Canvas({
     }
     setPreview(g.next);
   }
-  function scrollAtEdge() {
-    animation.current = 0;
-    const g = gesture.current;
-    const box = scroller.current;
-    if (g?.kind !== 'node' || !g.moved || !box) return;
-    const r = box.getBoundingClientRect();
-    const step = (coord: number, low: number, high: number) =>
-      coord < low + 24 ? -12 : coord > high - 24 ? 12 : 0;
-    const dx = step(g.cursor.x, r.left, r.right);
-    const dy = step(g.cursor.y, r.top + 42, r.bottom);
-    if (dx || dy) {
-      box.scrollBy(dx, dy);
-      update(g);
-      animation.current = requestAnimationFrame(scrollAtEdge);
-    }
-  }
   function move(e: PointerEvent<HTMLDivElement>) {
     if (link && map.current) {
       const bounds = map.current.getBoundingClientRect();
-      setCursor({ x: e.clientX - bounds.left, y: e.clientY - bounds.top });
+      setCursor({ x: (e.clientX - bounds.left) / zoom, y: (e.clientY - bounds.top) / zoom });
     }
     const g = gesture.current;
     if (!g || e.pointerId !== g.id) return;
@@ -327,14 +318,10 @@ function Canvas({
     if (!g.moved && Math.hypot(g.cursor.x - g.start.x, g.cursor.y - g.start.y) < 4) return;
     g.moved = true;
     update(g);
-    if (g.kind === 'node' && !animation.current)
-      animation.current = requestAnimationFrame(scrollAtEdge);
   }
   function finish(e: PointerEvent<HTMLDivElement>, cancelled: boolean) {
     const g = gesture.current;
     if (!g || e.pointerId !== g.id) return;
-    cancelAnimationFrame(animation.current);
-    animation.current = 0;
     if (g.moved && !cancelled) {
       g.cursor = { x: e.clientX, y: e.clientY };
       update(g);
@@ -391,6 +378,7 @@ function Canvas({
     setMenuKey(null);
   }
   function openMenu(key: string) {
+    setUnlink(null);
     window.clearTimeout(pendingGroup.current?.timer);
     pendingGroup.current = null;
     setChoosingDirection(false);
@@ -398,10 +386,17 @@ function Canvas({
     onSelect(key);
   }
   const anchor = link && positions.get(link.key);
+  function unlinkChoices(edge: Connection, key: string) {
+    return edge.from === key || edge.to === key
+      ? edge.dependencies
+      : edge.dependencies.filter((d) => d.from === key || d.to === key);
+  }
+  const activeEdge = unlink?.edge && graph.edges.find((e) => e.from + '/' + e.to === unlink.edge);
+  const choices = activeEdge ? unlinkChoices(activeEdge, unlink.key) : [];
   function previewPath() {
     if (!link || !anchor || !cursor) return undefined;
     const out = link.direction === 'out';
-    const x = anchor.x + (out ? cardWidth : 0),
+    const x = anchor.x + offsetX + (out ? card.width : 0),
       y = anchor.y + cardHeight / 2;
     return out
       ? `M ${x} ${y} Q ${x + 36} ${y} ${cursor.x} ${cursor.y}`
@@ -409,6 +404,26 @@ function Canvas({
   }
   return (
     <>
+      {unlink && (
+        <div className="workflow-connect" role="status">
+          {t('选择要取消的箭头')} · {positions.get(unlink.key)?.node.title}
+          <button className="text-button" onClick={() => setUnlink(null)}>
+            {t('取消')}
+          </button>
+        </div>
+      )}
+      {unlink && choices.length > 0 && (
+        <UnlinkDialog
+          choices={choices}
+          busy={busy}
+          onCancel={() => setUnlink({ ...unlink, edge: null })}
+          onConfirm={async (from, to) => {
+            const removed = await onUnlink(from, to);
+            if (removed) setUnlink(null);
+            return removed;
+          }}
+        />
+      )}
       {link && anchor && (
         <div className="workflow-connect" role="status">
           {link.direction === 'out' ? t('选择后置节点') : t('选择前置节点')} · {anchor.node.title}
@@ -426,28 +441,39 @@ function Canvas({
         onPointerCancel={(e) => finish(e, true)}
         onLostPointerCapture={(e) => finish(e, true)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') setLink(null);
+          if (e.key === 'Escape') {
+            setLink(null);
+            setUnlink(null);
+          }
+        }}
+        onClick={(e) => {
+          const target = e.target;
+          if (
+            unlink &&
+            target instanceof Element &&
+            target.closest('.workflow-scroll') &&
+            !target.closest('button, .workflow-node-menu, [data-unlink-target]')
+          )
+            setUnlink(null);
         }}
       >
+        <WorkflowRuler
+          headers={graph.headers}
+          yearsOnly={card.detail === 'square'}
+          gutter={wireGutter}
+          zoom={zoom}
+          scroller={scroller}
+          sheet={sheet}
+        />
         <div
           ref={scroller}
+          {...panEvents}
           className="workflow-scroll"
           role="region"
           aria-label={t('按月份排列的关系图，可滚动')}
           tabIndex={0}
         >
-          <div className="workflow-sheet" style={{ width: width + wireGutter }}>
-            <div className="workflow-months">
-              {graph.headers.map((h) => (
-                <div
-                  key={h.month}
-                  data-workflow-month={h.month}
-                  style={{ left: h.x + wireGutter, width: h.width }}
-                >
-                  <time dateTime={h.month}>{monthText(locale, h.month)}</time>
-                </div>
-              ))}
-            </div>
+          <CanvasSheet sheet={sheet} width={width + wireGutter}>
             <div className="workflow-map" ref={map} style={{ height, marginLeft: wireGutter }}>
               <svg
                 className="workflow-lines"
@@ -483,24 +509,55 @@ function Canvas({
                   const a = positions.get(edge.from),
                     b = positions.get(edge.to);
                   if (!a || !b) return null;
+                  const selectable = !!unlink && unlinkChoices(edge, unlink.key).length > 0;
+                  const path = edgePath(cardOrigin(a), cardOrigin(b), card);
+                  const choose = () => {
+                    if (unlink && selectable)
+                      setUnlink({ ...unlink, edge: edge.from + '/' + edge.to });
+                  };
                   return (
                     <g
                       key={edge.from + '/' + edge.to}
                       data-from={edge.from}
                       data-to={edge.to}
-                      role="img"
+                      role={selectable ? 'button' : 'img'}
+                      tabIndex={selectable ? 0 : undefined}
+                      data-unlink-target={selectable ? '' : undefined}
+                      onClick={selectable ? choose : undefined}
+                      onKeyDown={
+                        selectable
+                          ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                choose();
+                              }
+                            }
+                          : undefined
+                      }
                       aria-label={edge.label}
                       className={
-                        selectedKey && selectedKey !== edge.from && selectedKey !== edge.to
-                          ? 'workflow-muted'
-                          : undefined
+                        unlink
+                          ? selectable
+                            ? 'unlink-target'
+                            : 'workflow-muted'
+                          : selectedKey && selectedKey !== edge.from && selectedKey !== edge.to
+                            ? 'workflow-muted'
+                            : undefined
                       }
                     >
                       <title>{edge.label}</title>
+                      {selectable && (
+                        <path className="unlink-hit" strokeWidth={18 / zoom} d={path} />
+                      )}
                       <path
                         className={'workflow-edge ' + edge.kind}
-                        d={edgePath(a, b)}
-                        markerEnd={'url(#' + marker + edge.kind + ')'}
+                        d={path}
+                        style={
+                          card.detail === 'square'
+                            ? { strokeWidth: Math.min((selectable ? 2 : 1) / zoom, card.width / 6) }
+                            : undefined
+                        }
+                        markerEnd={'url(#' + marker + (selectable ? 'unlink' : edge.kind) + ')'}
                       />
                     </g>
                   );
@@ -508,19 +565,31 @@ function Canvas({
               </svg>
               {[...positions].map(([key, p]) => {
                 const { node } = p;
+                const square = card.detail === 'square';
+                const origin = cardOrigin(p);
                 const dragging = preview?.kind === 'node' && preview.key === key;
+                const canUnlink =
+                  menuKey === key && graph.edges.some((e) => unlinkChoices(e, key).length > 0);
                 return (
                   <Fragment key={key}>
                     <button
                       type="button"
                       data-workflow-node={key}
+                      data-detail={card.detail}
+                      title={node.title}
                       className={`workflow-node ${node.kind}${selectedKey && selectedKey !== key && !neighbors.has(key) ? ' workflow-muted' : ''}${dragging ? ' is-dragging' : ''}`}
                       aria-pressed={selectedKey === key}
                       aria-expanded={node.kind === 'group' ? expanded.has(node.id) : undefined}
                       aria-label={`${t(nodeLabels[node.kind])} ${node.title} · ${monthText(locale, node.month)} · ${node.status}`}
-                      style={{ left: p.x, top: p.y, width: cardWidth, height: cardHeight }}
+                      style={{
+                        left: p.x,
+                        top: p.y,
+                        translate: `${offsetX}px ${offsetY}px`,
+                        width: card.width,
+                        height: card.height,
+                      }}
                       onPointerDown={(e) => {
-                        if (!link) begin(e, key);
+                        if (!link && !unlink) begin(e, key);
                       }}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -532,8 +601,11 @@ function Canvas({
                             ?.focus({ preventScroll: true }),
                         );
                       }}
-                      onKeyDown={(e) => keyMove(e, key)}
+                      onKeyDown={(e) => {
+                        if (!unlink) keyMove(e, key);
+                      }}
                       onClick={async (e) => {
+                        if (unlink) return;
                         if (link) {
                           if (key !== link.key && !busy) {
                             if (
@@ -569,13 +641,23 @@ function Canvas({
                         </span>
                         <time dateTime={node.month}>{monthText(locale, node.month)}</time>
                       </span>
-                      <strong title={node.title}>{node.title}</strong>
+                      <strong
+                        title={node.title}
+                        style={card.detail === 'title' ? { fontSize: 11 / zoom } : undefined}
+                      >
+                        {node.title}
+                      </strong>
                       <span className="workflow-status">{node.status}</span>
                     </button>
                     <div
                       className="workflow-node-menu"
                       ref={menuKey === key ? menu : undefined}
-                      style={{ left: p.x + cardWidth - 32, top: p.y + 2 }}
+                      style={{
+                        left: square ? origin.x + card.width / 2 : origin.x + card.width - 32,
+                        top: square ? origin.y - 20 / zoom : origin.y + 2,
+                        transform: square ? `scale(${1 / zoom})` : undefined,
+                      }}
+                      data-detail={card.detail}
                       data-open={menuKey === key}
                       onKeyDown={(e) => {
                         if (e.key === 'Escape' && menuKey === key) {
@@ -605,6 +687,9 @@ function Canvas({
                       {menuKey === key && (
                         <div
                           className="workflow-node-options"
+                          style={
+                            !square && zoom < 1 ? { transform: `scale(${1 / zoom})` } : undefined
+                          }
                           role="group"
                           aria-label={t('{name}的操作', { name: node.title })}
                         >
@@ -651,6 +736,16 @@ function Canvas({
                               </button>
                             ))}
                           <button
+                            disabled={busy || !canUnlink}
+                            title={canUnlink ? undefined : t('此节点没有手动连线')}
+                            onClick={() => {
+                              setUnlink({ key, edge: null });
+                              closeNodeMenu();
+                            }}
+                          >
+                            {t('取消指向')}
+                          </button>
+                          <button
                             type="button"
                             title={t('保存此节点的位置')}
                             onClick={() => {
@@ -673,7 +768,7 @@ function Canvas({
                         </div>
                       )}
                     </div>
-                    {node.kind === 'group' && onGroupDetails && (
+                    {node.kind === 'group' && onGroupDetails && card.detail === 'full' && (
                       <button
                         type="button"
                         className="workflow-detail-button"
@@ -692,9 +787,31 @@ function Canvas({
                 );
               })}
             </div>
-          </div>
+          </CanvasSheet>
         </div>
         <div className="workflow-grip-bar">
+          <div className="workflow-zoom" role="group" aria-label={t('画布缩放')}>
+            <button
+              className="text-button"
+              aria-label={t('缩小')}
+              disabled={!canZoomOut}
+              onClick={() => changeZoom(1 / 1.25)}
+            >
+              −
+            </button>
+            <output>{Math.max(0.1, Math.round(zoom * 1000) / 10)}%</output>
+            <button
+              className="text-button"
+              aria-label={t('放大')}
+              disabled={!canZoomIn}
+              onClick={() => changeZoom(1.25)}
+            >
+              ＋
+            </button>
+            <button className="text-button" onClick={() => changeZoom('fit')}>
+              {t('适合全图')}
+            </button>
+          </div>
           <button
             className="workflow-grip"
             aria-label={t('调整画布大小')}
