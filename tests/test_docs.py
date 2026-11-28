@@ -8,6 +8,7 @@ import subprocess
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+C_FORMAT_CONFIG = 'config/clang-format.yaml'
 
 
 def unique(pairs):
@@ -117,6 +118,12 @@ class ValidationTests(unittest.TestCase):
             self.assertIn(token, text)
         self.assertEqual(len(re.findall(r'^### 第 \d+ 课', text, re.M)), 9)
 
+    def test_format_configs_are_tracked(self):
+        result = subprocess.run(['git', 'ls-files', '--error-unmatch', '--',
+                                 C_FORMAT_CONFIG, 'frontend/.prettierrc.json'],
+                                cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_c_format(self):
         tool = shutil.which('clang-format')
         fallback = pathlib.Path('/Library/Developer/CommandLineTools/usr/bin/clang-format')
@@ -124,7 +131,8 @@ class ValidationTests(unittest.TestCase):
             tool = str(fallback)
         self.assertTrue(tool, 'clang-format required for complete validation')
         paths = sorted((ROOT / 'src').glob('*.c')) + sorted((ROOT / 'src').glob('*.h')) + [ROOT / 'tests/test_core.c']
-        result = subprocess.run([tool, '--dry-run', '--Werror'] + [str(p) for p in paths], cwd=ROOT, capture_output=True, text=True)
+        result = subprocess.run([tool, f'--style=file:{C_FORMAT_CONFIG}', '--dry-run', '--Werror']
+                                + [str(p) for p in paths], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_pstack_marketplace(self):

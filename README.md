@@ -49,7 +49,7 @@ To remove a dependency, open a card’s menu and select **Remove connection**. C
 
 ## Run the tests
 
-After installing the frontend dependencies, install the project-local Chromium browser once, then run the full suite:
+The full suite also requires Git, `clang-format`, and `zsh`. After installing the frontend dependencies, install the project-local Chromium browser once, then run the suite:
 
 ```sh
 cd frontend

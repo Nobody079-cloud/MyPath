@@ -42,6 +42,8 @@ make run
 
 ## 验证（Validation）
 
+完整测试还需要 Git、`clang-format` 和 `zsh`。安装前端依赖后，按以下步骤安装项目本地 Chromium 并运行测试。
+
 ```sh
 # 首次准备项目本地浏览器，不安装系统浏览器
 cd frontend
