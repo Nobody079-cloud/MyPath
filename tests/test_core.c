@@ -162,6 +162,16 @@ int main(void) {
     free(before);
     free(after);
     cJSON_Delete(s);
+    int goal_id =
+        command(&p, "goal.save",
+                "{\"title\":\"安全重试\",\"month\":\"2026-10\",\"requestKey\":\"new-goal\"}", 1);
+    CHECK(command(&p, "goal.save",
+                  "{\"requestKey\":\"new-goal\",\"month\":\"2026-10\",\"title\":\"安全重试\"}",
+                  1) == goal_id);
+    command(&p, "goal.save",
+            "{\"title\":\"其他名称\",\"month\":\"2026-10\",\"requestKey\":\"new-goal\"}", 0);
+    CHECK(p.status == 409);
+    CHECK(count(&p, "goals") == 3);
     planner_close(&p);
     printf("Core: %d checks passed (ASan / UBSan); temporary DB: %s\n", checks, path);
     return 0;

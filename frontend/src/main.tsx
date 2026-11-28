@@ -291,8 +291,12 @@ function App() {
   function changeDependency(from: string, to: string, operation: 'save' | 'remove') {
     return mutate('dependency.' + operation, { from, to });
   }
-  async function save(d: Draft) {
-    const common = { ...(d.id ? { id: d.id } : {}), title: d.title.trim(), month: d.month || null };
+  async function save(d: Draft, requestKey: string | undefined) {
+    const common = {
+      ...(d.id ? { id: d.id } : { requestKey }),
+      title: d.title.trim(),
+      month: d.month || null,
+    };
     const data =
       d.kind === 'goal'
         ? { ...common, purpose: d.purpose, expectedMinutes: d.expectedMinutes }
@@ -981,10 +985,11 @@ function Editor({
   state: State;
   busy: boolean;
   onClose: () => void;
-  onSave: (d: Draft) => Promise<void>;
+  onSave: (d: Draft, requestKey: string | undefined) => Promise<void>;
 }) {
   const { t, locale } = useLanguage();
   const [d, setD] = useState(initial);
+  const [requestKey] = useState(() => (initial.id ? undefined : crypto.randomUUID()));
   const [error, setError] = useState('');
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -1026,7 +1031,7 @@ function Editor({
           e.preventDefault();
           setError('');
           try {
-            await onSave(d);
+            await onSave(d, requestKey);
           } catch (e) {
             setError(e instanceof Error ? e.message : '保存失败');
           }
@@ -1050,7 +1055,10 @@ function Editor({
           <p className="form-error" role="alert">
             {t(isMessage(error) ? error : '保存失败')}
             {(error === '无法连接服务器，请检查连接后重试。' || error === '数据格式异常') &&
-              ' ' + t('若网络中断，请刷新核对后再试。')}
+              ' ' +
+                (requestKey
+                  ? t('保存结果未确认，可以重试。')
+                  : t('若网络中断，请刷新核对后再试。'))}
           </p>
         )}
         <fieldset disabled={busy}>

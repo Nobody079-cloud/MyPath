@@ -47,9 +47,9 @@ int planner_open(Planner *p, const char *path) {
         return 0;
     int version = sqlite3_step(s) == SQLITE_ROW ? sqlite3_column_int(s, 0) : -1;
     sqlite3_finalize(s);
-    if (version == 4)
+    if (version == 5)
         return exec_sql(p, "PRAGMA foreign_keys=ON");
-    if (version < 0 || version > 4)
+    if (version < 0 || version > 5)
         return fail(p, 500, "数据库版本不受支持，请使用匹配的程序");
     return exec_sql(
         p,
@@ -126,7 +126,10 @@ int planner_open(Planner *p, const char *path) {
         "SELECT 'group-'||group_id||'-start','action-'||id FROM actions "
         "WHERE group_id IS NOT NULL UNION ALL "
         "SELECT 'action-'||id,'group-'||group_id FROM actions WHERE group_id IS NOT NULL;"
-        "PRAGMA user_version=4; COMMIT;");
+        "CREATE TABLE IF NOT EXISTS creation_requests("
+        "request_key TEXT PRIMARY KEY NOT NULL,operation TEXT NOT NULL,"
+        "payload TEXT NOT NULL,record_id INTEGER NOT NULL);"
+        "PRAGMA user_version=5; COMMIT;");
 }
 void planner_close(Planner *p) {
     if (p->db)
@@ -599,14 +602,16 @@ static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
 }
 static int fields_valid(const cJSON *o, const char *op) {
     const char *allowed =
-        strcmp(op, "goal.save") == 0     ? "|id|title|purpose|month|expectedMinutes|"
-        : strcmp(op, "group.save") == 0  ? "|id|title|month|count|goalIds|parentId|weightPercent|"
-        : strcmp(op, "action.save") == 0 ? "|id|title|month|groupId|goalIds|targetAmount|unit|"
-        : strcmp(op, "action.log") == 0  ? "|id|actionId|date|amount|requestKey|"
-        : strcmp(op, "action.complete") == 0                                   ? "|id|done|"
+        strcmp(op, "goal.save") == 0 ? "|id|title|purpose|month|expectedMinutes|requestKey|"
+        : strcmp(op, "group.save") == 0
+            ? "|id|title|month|count|goalIds|parentId|weightPercent|requestKey|"
+        : strcmp(op, "action.save") == 0
+            ? "|id|title|month|groupId|goalIds|targetAmount|unit|requestKey|"
+        : strcmp(op, "action.log") == 0      ? "|id|actionId|date|amount|requestKey|"
+        : strcmp(op, "action.complete") == 0 ? "|id|done|"
         : (!strcmp(op, "dependency.save") || !strcmp(op, "dependency.remove")) ? "|from|to|"
         : strcmp(op, "condition.save") == 0
-            ? "|id|title|month|goalId|preparationGoalId|status|result|"
+            ? "|id|title|month|goalId|preparationGoalId|status|result|requestKey|"
             : "";
     const cJSON *v;
     cJSON_ArrayForEach(v, o) {
@@ -622,12 +627,60 @@ static int fields_valid(const cJSON *o, const char *op) {
     }
     return 1;
 }
+// Check and store the receipt in the same write transaction as the new record.
+static int save_creation(Planner *p, const char *op, const cJSON *input, const char *key, int *id) {
+    sqlite3_stmt *prior = prepare(p, "SELECT operation,payload,record_id FROM creation_requests "
+                                     "WHERE request_key=?");
+    if (!prior)
+        return 0;
+    bind_string(prior, 1, key);
+    int rc = sqlite3_step(prior);
+    if (rc == SQLITE_ROW) {
+        const char *operation = (const char *)sqlite3_column_text(prior, 0);
+        cJSON *payload = planner_parse((const char *)sqlite3_column_text(prior, 1));
+        *id = sqlite3_column_int(prior, 2);
+        int matches = operation && !strcmp(op, operation) && cJSON_Compare(input, payload, 1);
+        sqlite3_finalize(prior);
+        cJSON_Delete(payload);
+        return matches || fail(p, 409, "此新建请求已保存，请关闭表单并刷新后编辑。");
+    }
+    sqlite3_finalize(prior);
+    if (rc != SQLITE_DONE)
+        return sql_error(p);
+    if (!save(p, op, input, id))
+        return 0;
+
+    sqlite3_stmt *receipt = prepare(p, "INSERT INTO creation_requests "
+                                       "(request_key,operation,payload,record_id) VALUES(?,?,?,?)");
+    if (!receipt)
+        return 0;
+    char *payload = cJSON_PrintUnformatted(input);
+    if (!payload) {
+        sqlite3_finalize(receipt);
+        return fail(p, 500, "内存不足");
+    }
+    bind_string(receipt, 1, key);
+    bind_string(receipt, 2, op);
+    bind_string(receipt, 3, payload);
+    cJSON_free(payload);
+    sqlite3_bind_int(receipt, 4, *id);
+    return finish(p, receipt);
+}
 cJSON *planner_command(Planner *p, const char *op, const cJSON *input) {
     p->error[0] = '\0';
     p->status = 200;
     if (!cJSON_IsObject(input) || !fields_valid(input, op)) {
         fail(p, 400, "请求须为对象，不可包含未知字段或重复字段");
         return NULL;
+    }
+    const char *key = NULL;
+    if (strcmp(op, "action.log") && item(input, "requestKey")) {
+        key = string_field(p, input, "requestKey", 128, 1);
+        const cJSON *id = item(input, "id");
+        if (!key || (id && !cJSON_IsNull(id))) {
+            fail(p, 400, "请求标识仅适用于新增记录，须为非空短文本");
+            return NULL;
+        }
     }
     cJSON *result = cJSON_CreateObject();
     cJSON *result_id = result ? cJSON_AddNumberToObject(result, "id", 0) : NULL;
@@ -641,7 +694,8 @@ cJSON *planner_command(Planner *p, const char *op, const cJSON *input) {
         return NULL;
     }
     int id = 0;
-    if (!save(p, op, input, &id) || !exec_sql(p, "COMMIT")) {
+    int saved = key ? save_creation(p, op, input, key, &id) : save(p, op, input, &id);
+    if (!saved || !exec_sql(p, "COMMIT")) {
         sqlite3_exec(p->db, "ROLLBACK", NULL, NULL, NULL);
         cJSON_Delete(result);
         return NULL;

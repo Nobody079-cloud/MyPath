@@ -204,7 +204,7 @@ class ApiTests(unittest.TestCase):
             self.assertIsNone(snapshot['actions'][0]['targetAmount'])
             self.assertIs(snapshot['actions'][0]['done'], True)
         with sqlite3.connect(path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (4,))
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (5,))
 
     def test_05_nested_weighted_groups(self):
         month = '2026-12'
@@ -370,8 +370,61 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(old['dependencies'], [])
         self.assertEqual((old['groups'][1]['parentId'], old['groups'][1]['weightPercent']), (4, 22.5))
         with sqlite3.connect(path) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (4,))
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (5,))
         self.assertEqual(json.loads(subprocess.check_output([*cli, 'state'])), old)
+
+    def test_09_create_retries_share_one_committed_result(self):
+        month = '2027-02'
+        goal = {'title': '重试目标', 'month': month, 'requestKey': 'create-goal'}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda _: self.cmd('goal.save', goal), range(4)))
+        self.assertEqual(results, [results[0]] * 4)
+        goal_id = results[0]['id']
+
+        group = {'title': '重试任务组', 'month': month, 'count': 2, 'goalIds': [goal_id],
+                 'requestKey': 'create-group'}
+        self.cmd('group.save', {**group, 'parentId': 999999}, 404)
+        group_id = self.cmd('group.save', group)['id']
+
+        action = {'title': '重试行动', 'month': month, 'goalIds': [goal_id],
+                  'requestKey': 'create-action'}
+        condition = {'title': '重试条件', 'month': month, 'goalId': goal_id, 'status': 'waiting',
+                     'requestKey': 'create-condition'}
+        action_id = self.cmd('action.save', action)['id']
+        condition_id = self.cmd('condition.save', condition)['id']
+        state = self.request('GET', '/api/state')[1]
+
+        self.cmd('goal.save', {**goal, 'title': '不同载荷'}, 409)
+        self.cmd('goal.save', {**goal, 'id': goal_id}, 400)
+        self.cmd('group.save', {**group, 'requestKey': goal['requestKey']}, 409)
+        self.stop()
+        self.start()
+        self.assertEqual(self.cmd('goal.save', goal)['id'], goal_id)
+        self.assertEqual(self.cmd('group.save', group)['id'], group_id)
+        self.assertEqual(self.cmd('action.save', action)['id'], action_id)
+        self.assertEqual(self.cmd('condition.save', condition)['id'], condition_id)
+        self.assertEqual(self.request('GET', '/api/state')[1], state)
+        self.assertEqual(sum(row['title'] == goal['title'] for row in state['goals']), 1)
+        self.assertEqual(sum(row['title'] == group['title'] for row in state['groups']), 1)
+        self.assertEqual(sum(row['groupId'] == group_id for row in state['actions']), 2)
+
+    def test_10_version_four_create_retry_upgrade(self):
+        path = pathlib.Path(self.temp.name) / 'version-four.sqlite'
+        cli = [str(ROOT / 'build/planner'), str(path)]
+        earlier = {'title': '已有目标', 'month': '2027-02'}
+        earlier_id = json.loads(subprocess.check_output([*cli, 'goal.save', json.dumps(earlier)]))['id']
+        with sqlite3.connect(path) as db:
+            db.executescript('DROP TABLE creation_requests; PRAGMA user_version=4;')
+
+        retried = {'title': '新建目标', 'month': '2027-02', 'requestKey': 'upgraded-goal'}
+        command = [*cli, 'goal.save', json.dumps(retried)]
+        result = json.loads(subprocess.check_output(command))
+        self.assertEqual(json.loads(subprocess.check_output(command)), result)
+        snapshot = json.loads(subprocess.check_output([*cli, 'state']))
+        self.assertEqual([(row['id'], row['title']) for row in snapshot['goals']],
+                         [(earlier_id, earlier['title']), (result['id'], retried['title'])])
+        with sqlite3.connect(path) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (5,))
 
 
 if __name__ == '__main__':

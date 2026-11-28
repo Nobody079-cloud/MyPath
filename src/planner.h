@@ -16,7 +16,8 @@ void planner_close(Planner *planner);
 cJSON *planner_snapshot(Planner *planner);
 /* op: goal.save, group.save, action.save, action.complete, action.log, condition.save,
  * dependency.save, dependency.remove.
- * Missing id creates; a supplied id updates. Mutations are atomic. */
+ * Missing id creates; a supplied id updates. An optional requestKey on a creation makes
+ * retries of that request return its original id. Mutations are atomic. */
 cJSON *planner_command(Planner *planner, const char *op, const cJSON *input);
 cJSON *planner_parse(const char *text);
 

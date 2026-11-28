@@ -183,7 +183,7 @@ test('a visible server error follows the preview language and unknown errors hav
   await expect(page.getByRole('alert')).toContainText('Could not reach the server.');
 });
 
-test('only uncertain save failures prompt checking the saved data', async ({ page }) => {
+test('only uncertain creation failures offer a safe retry', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '新建', exact: true }).click();
   await page.getByRole('button', { name: '目标', exact: true }).click();
@@ -197,5 +197,37 @@ test('only uncertain save failures prompt checking the saved data', async ({ pag
   await expect(form.getByRole('alert')).toHaveText('校验失败');
   await page.route('**/api/command', (route) => route.abort('connectionrefused'));
   await form.getByRole('button', { name: '保存目标' }).click();
-  await expect(form.getByRole('alert')).toContainText('刷新核对后再试');
+  await expect(form.getByRole('alert')).toContainText('保存结果未确认，可以重试。');
+});
+
+test('retry after a lost create response recovers the original goal', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '新建', exact: true }).click();
+  await page.getByRole('button', { name: '目标', exact: true }).click();
+  const form = page.getByRole('dialog');
+  const title = form.getByLabel('名称', { exact: true });
+  const save = form.getByRole('button', { name: '保存目标' });
+  await title.fill('丢失回包的目标');
+  await form.getByLabel('安排月份').fill('2030-12');
+  await page.route(
+    '**/api/command',
+    async (route) => {
+      await expect(await route.fetch()).toBeOK();
+      await route.abort('connectionreset');
+    },
+    { times: 1 },
+  );
+  await save.click();
+  await expect(form.getByRole('alert')).toContainText('保存结果未确认，可以重试。');
+  await expect(title).toHaveValue('丢失回包的目标');
+
+  await title.fill('丢失回包的目标修改');
+  await save.click();
+  await expect(form.getByRole('alert')).toHaveText('此新建请求已保存，请关闭表单并刷新后编辑。');
+
+  await title.fill('丢失回包的目标');
+  await save.click();
+  await expect(form).toHaveCount(0);
+  await page.getByRole('button', { name: '目标与准备', exact: true }).click();
+  await expect(page.locator('.goal-card').filter({ hasText: '丢失回包的目标' })).toHaveCount(1);
 });

@@ -228,6 +228,8 @@
   "{count} 个子任务组": "{count} subgroups",
   "组内 {count} 项行动计入目标进度": "Group actions contributing to this goal: {count}",
   "若网络中断，请刷新核对后再试。": "If the connection was interrupted, refresh and check before retrying.",
+  "保存结果未确认，可以重试。": "The save could not be confirmed. You can retry.",
+  "此新建请求已保存，请关闭表单并刷新后编辑。": "This record was already created. Close the form and refresh to edit it.",
   "读取失败": "Could not load data.",
   "保存失败": "Could not save changes.",
   "修改已保存，但读取最新数据失败。请点击刷新。": "Changes were saved. Refresh to load the latest data.",
