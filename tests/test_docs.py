@@ -153,6 +153,16 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(plugin['policy']['installation'], 'AVAILABLE')
         self.assertEqual(plugin['policy']['authentication'], 'ON_INSTALL')
 
+    def test_ui_builds_before_browser_tests(self):
+        result = subprocess.run(['make', '-n', 'test-ui'], cwd=ROOT, capture_output=True,
+                                text=True, check=True)
+        commands = result.stdout.splitlines()
+        build = 'cd frontend && npm run build'
+        browser_tests = 'cd frontend && npm run test:e2e'
+        self.assertIn(build, commands)
+        self.assertIn(browser_tests, commands)
+        self.assertLess(commands.index(build), commands.index(browser_tests))
+
     def test_start_script(self):
         script = ROOT / 'scripts/start.command'
         self.assertTrue(script.stat().st_mode & 0o111, 'Launcher must be executable')

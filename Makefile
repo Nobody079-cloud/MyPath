@@ -25,7 +25,7 @@ test-core: build/test_core
 	./build/test_core
 test-api: all
 	python3 tests/test_api.py
-test-ui: all
+test-ui: all build-ui
 	cd frontend && npm run test:e2e
 check:
 	cd frontend && npm run check
@@ -35,7 +35,7 @@ format:
 	cd frontend && npm run format
 build-ui:
 	cd frontend && npm run build
-test: test-core test-api check build-ui test-ui
+test: test-core test-api check test-ui
 run: all build-ui
 	./build/server data/planner.sqlite 8765 frontend/dist
 
