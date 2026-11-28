@@ -23,7 +23,7 @@ make run
 
 首页的「本月行动」按本机日期展示当月安排，也包含从任务组继承月份的行动。普通行动可以直接勾选。累计型行动（Daily progress）可以在这一栏记下本次新增量，再查看今天的合计和历次记录的总量。
 
-例如，新建行动「课外阅读」，把月份设为本月，选择累计记录，目标填 40，单位填「页」。如果之前已经读了 12 页，今天上午读了 2 页，晚上又读了 6 页，两次分别记录后，页面会显示「今日 +8 页」和「累计 20/40 页」。读满 40 页时，每个关联目标的已完成行动数各增加一项；更正记录后，进度会按新总量重新计算。
+例如，新建行动「课外阅读」，把月份设为本月，选择累计记录，目标填 40，单位填「页」。假设今天之前已经累计记录了 12 页，今天上午记录 2 页，晚上再记录 6 页，页面会显示「今日 +8 页」和「累计 20/40 页」。读满 40 页时，每个关联目标的已完成行动数各增加一项。更正记录后，进度会按新总量重新计算。
 
 1. 点击右上角「新建」，选择目标、任务组、行动或等待条件。创建目标时填写名称、目的、安排月份和预计分钟数。
 2. 在侧栏「任务组」创建、编辑任务组。组内可以添加行动和子任务组；创建空组时，具体行动数量填 0。父组汇总所有后代行动。
@@ -79,16 +79,18 @@ REVIEW_GOAL='空目标显示 0%，完成四项中的一项显示 25%' make revie
 
 ## CLI 示例（Command-line interface）
 
+以下命令使用独立数据库 `data/example.sqlite`。
+
 ```sh
 make all
-./build/planner data/planner.sqlite state
 ./build/planner data/example.sqlite goal.save '{"title":"课程准备","month":"2026-10"}'
 ./build/planner data/example.sqlite group.save '{"title":"挑战题","month":"2026-10","count":30,"goalIds":[1]}'
+./build/planner data/example.sqlite state
 ./build/planner data/example.sqlite action.complete '{"id":1,"done":true}'
 ./build/planner data/example.sqlite action.complete '{"id":1,"done":false}'
 ```
 
-示例使用独立数据库。ID 由命令结果返回，已有示例库可能分配不同 ID。正式服务只监听 `127.0.0.1`，没有账户登录与远程部署功能，按本机单人使用设计。
+示例使用新数据库分配的 ID。如果复用已有示例库，请用 `goal.save` 返回的目标 ID，并在 `state` 的结果中查找要更新的行动 ID。正式服务只监听 `127.0.0.1`，没有账户登录与远程部署功能，按本机单人使用设计。
 
 ## 第三方依赖（Dependencies）
 

@@ -23,7 +23,7 @@ Changes are saved automatically to `data/planner.sqlite`. To back up your plan, 
 
 Select **New** to create a goal, task group, action, or waiting condition. For a goal, enter its name, purpose, scheduled month, and estimated time in minutes. On the home page, **This month’s actions** shows actions scheduled for the current month, including those that inherit a month from their group. Check the box to complete an ordinary action.
 
-For a reading goal, create an action called **Independent reading**, schedule it for this month, choose cumulative tracking, and enter a target of `40` with the unit `pages`. Suppose you had already read 12 pages before today. Record another 2 pages in the morning and 6 in the evening. The page will show **Today +8 pages** and **Total 20/40 pages**. Once you reach 40 pages, each linked goal gains one completed action. Editing a reading entry recalculates the total.
+For a reading goal, create an action called **Independent reading**, schedule it for this month, choose cumulative tracking, and enter a target of `40` with the unit `pages`. Suppose you recorded 12 pages on an earlier day. Record another 2 pages this morning and 6 this evening. The page will show **Today +8 pages** and **Total 20/40 pages**. Once you reach 40 pages, each linked goal gains one completed action. Editing a reading entry recalculates the total.
 
 ## Organize goals and groups
 
@@ -89,13 +89,13 @@ For frontend development, run `make all build-ui` once. In one terminal, run `./
 
 ## CLI example
 
-The first command after the build reads your current plan. The remaining commands use a separate example database:
+The commands use a separate database at `data/example.sqlite`.
 
 ```sh
 make all
-./build/planner data/planner.sqlite state
 ./build/planner data/example.sqlite goal.save '{"title":"Course preparation","month":"2026-10"}'
 ./build/planner data/example.sqlite group.save '{"title":"Practice problems","month":"2026-10","count":30,"goalIds":[1]}'
+./build/planner data/example.sqlite state
 ./build/planner data/example.sqlite action.complete '{"id":1,"done":true}'
 ./build/planner data/example.sqlite action.complete '{"id":1,"done":false}'
 ```

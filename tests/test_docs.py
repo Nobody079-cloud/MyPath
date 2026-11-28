@@ -107,6 +107,14 @@ class ValidationTests(unittest.TestCase):
                         continue  # Existing user policy intentionally excludes local docs from Git.
                     self.assertTrue(target.exists(), (path.name, link))
 
+    def test_readme_cli_examples_use_example_database(self):
+        for guide in ('README.md', 'README.zh-CN.md'):
+            with self.subTest(guide=guide):
+                text = (ROOT / guide).read_text()
+                databases = re.findall(r'^\./build/planner (\S+) ', text, re.M)
+                self.assertTrue(databases, 'Missing CLI example')
+                self.assertEqual(set(databases), {'data/example.sqlite'})
+
     def test_teaching_plan(self):
         path = ROOT / 'docs/MVP_V1_C_TEACHING_PLAN.md'
         if not path.exists():
