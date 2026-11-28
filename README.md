@@ -1,93 +1,107 @@
-# My Path · 学生规划 MVP
+# My Path · Student Planner
 
-[English](README.en.md)
+[Simplified Chinese](README.zh-CN.md)
 
-把目标、任务组、具体行动和等待条件放进年度／月度时间轴。在本机运行，数据保存到 SQLite；C17 核心供 CLI 和 HTTP 接口共同调用，React + TypeScript 提供浏览器界面。
+My Path is a single-user planner for tracking the work behind a goal. Use the yearly timeline to plan ahead, then open the current month to check off actions or record progress in units such as pages read. One action can contribute to several goals.
 
-## 启动（Run）
+The interface starts in Simplified Chinese. Use the gear button below the local-save indicator to open **Settings → Language**, select **English**, then click **Save**. Open **Settings → Appearance** to customize colors and themes. Both tabs preview your changes and share one Save button. Cancel discards the preview. Preferences are stored in this browser. The app runs locally and saves your plan to SQLite. Its command-line interface (CLI) and HTTP server share a C17 core, and the frontend uses React and TypeScript.
 
-在项目根目录运行。需要 macOS Command Line Tools 的 Clang、SQLite 头文件与库、Make、Python 3，以及符合 frontend/package.json 中 Vite 要求的 Node.js／npm。本次已在 Node 26、macOS 原生环境验证，未验证其他操作系统。
+## Run locally
+
+The project has been tested on macOS with Node.js 26. You need Clang, Make, the SQLite development headers and library, Python 3, Node.js, and npm. Run these commands from the project root:
 
 ```sh
 npm --prefix frontend ci
 make run
 ```
 
-打开 [本机界面](http://127.0.0.1:8765)。以后可双击 `scripts/start.command`，或再次执行 `make run`；Ctrl-C 停止服务。首次启动为空白规划，测试和示例不会写入正式数据。
+Open [My Path on your computer](http://127.0.0.1:8765). Your first plan starts empty. For subsequent launches, run `make run` or double-click `scripts/start.command` in Finder. Press Ctrl-C in the terminal to stop the server.
 
-默认数据库是 `data/planner.sqlite`。修改立即保存（Autosave），重启后继续读取同一文件。备份时先停止服务，再复制数据库文件；不要用临时测试库替换自己的规划。`data/`、编译输出及前端依赖均被各目录自己的 `.gitignore` 排除，不改动原有根目录忽略规则。
+Changes are saved automatically to `data/planner.sqlite`. To back up your plan, stop the server and copy that file. The tests use temporary databases. Git ignores planner databases, build output, and installed frontend dependencies. The server listens on the loopback address (`127.0.0.1`) and requires no account.
 
-在「本机保存」下方打开齿轮按钮「设置 → 语言」，选择 English，再点击「Save」即可保存英文界面。颜色与主题在同一窗口的「外观 / Appearance」页调整。语言和外观可一起预览，取消会撤销本次修改。这些偏好保存在当前浏览器。
+## Track an action
 
-## 使用（Workflow）
+Select **New** to create a goal, task group, action, or waiting condition. For a goal, enter its name, purpose, scheduled month, and estimated time in minutes. On the home page, **This month’s actions** shows actions scheduled for the current month, including those that inherit a month from their group. Check the box to complete an ordinary action.
 
-首页的「本月行动」按本机日期展示当月安排，也包含从任务组继承月份的行动。普通行动可以直接勾选。累计型行动（Daily progress）可以在这一栏记下本次新增量，再查看今天的合计和历次记录的总量。
+For a reading goal, create an action called **Independent reading**, schedule it for this month, choose cumulative tracking, and enter a target of `40` with the unit `pages`. Suppose you had already read 12 pages before today. Record another 2 pages in the morning and 6 in the evening. The page will show **Today +8 pages** and **Total 20/40 pages**. Once you reach 40 pages, each linked goal gains one completed action. Editing a reading entry recalculates the total.
 
-例如，新建行动「课外阅读」，把月份设为本月，选择累计记录，目标填 40，单位填「页」。如果之前已经读了 12 页，今天上午读了 2 页，晚上又读了 6 页，两次分别记录后，页面会显示「今日 +8 页」和「累计 20/40 页」。读满 40 页时，每个关联目标的已完成行动数各增加一项；更正记录后，进度会按新总量重新计算。
+## Organize goals and groups
 
-1. 点击右上角「新建」，选择目标、任务组、行动或等待条件。创建目标时填写名称、目的、安排月份和预计分钟数。
-2. 在侧栏「任务组」创建、编辑任务组。组内可以添加行动和子任务组；创建空组时，具体行动数量填 0。父组汇总所有后代行动。
-3. 给任务组选择关联目标并填写目标占比，默认 100%。一个占 40% 的组完成一半，给目标贡献 20 个百分点。多个组的设定占比相加超过 100% 时按比例折算，例如 60% 和 80% 实际各占 42.86% 和 57.14%。总和低于 100% 时，其余份额由未被组权重覆盖的直接关联行动平分；没有这些行动时，剩余份额暂空。祖孙组关联同一个目标时，行动计入最近的一层。旧规划在显式设置组与目标的关联前继续按行动等额计算。
-4. 点击年度时间轴中的月份，展开任务组，完成或撤销行动。编辑行动可修改月份、所属组和关联目标；组内行动月份留空时继承任务组月份（Inherited schedule）。
-5. 展开目标的“关联行动与等待条件”，添加成绩公布等条件，并关联当前准备目标。条件的实际状态与结果需要手动更新。
-6. 在年度视图用左右箭头切换年份，进入月度视图后用同一对箭头逐月切换。年份下拉框可直接跳年。外部修改后点击“刷新”。
-7. 在侧栏打开「目标与准备」，按全部、已完成、未完成及年份筛选。有行动的目标达到 100%、关联行动全部完成且等待条件全部满足后，归入已完成。只有等待条件的目标按条件状态判断。
-8. 年度时间轴和图示默认折叠任务组。单击组名或组卡即可原地展开或收起，双击进入详情，右键可选择这两种操作。
-9. 在图示中打开卡片右上角「⋯ → 连线」。选「正向」后点击后置节点，或选「逆向」后点击前置节点。箭头从前置节点指向后置节点。展开有前后关系的任务组时，前置对象连到组内各个起点，各个终点连到后置对象。组内独立成员同时承接两端。也可在侧栏「任务组」的成员图中设置顺序。
-10. 拖动卡片可调整位置。「恢复原生排列」按当前月份与连线重新排列，「恢复」回到上次保存的位置，点击「修改」才会保存本次排列。卡片菜单的「修改」「恢复」作用于单张卡。总图和各组成员图在当前浏览器分别保存布局。拖动右下角手柄可调节画布大小，「默认尺寸」还原宽高。
-11. 在画布上用缩放按钮或触控板捏合查看任务链。缩小时，卡片会逐步隐藏日期、状态和标题，最后显示为方块。时间尺固定在画布上方，随横向移动对齐任务，空间不足时逐步省略月份，只保留年份。拖动空白处可平移视图，「适合全图」会把整张图放进可见区域。
-12. 要移除手动建立的连线，在卡片菜单选择「取消指向」，再点击高亮的箭头并确认。同一箭头代表多条关系时，先选择其中一条。点击画布空白处可退出选线。
+- **Task groups.** Open **Task group** in the sidebar to create groups and subgroups. Set the initial action count to zero for an empty group. A parent group includes actions from all its descendants. You can edit an action’s month, group, and linked goals. Leave its month blank to inherit the group’s schedule.
+- **Goal weights.** When linking a group to a goal, set the share of progress it represents. The default is 100%. A group with a 40% share contributes 20 percentage points when half complete. If the shares exceed 100%, they are scaled proportionally. For example, shares of 60% and 80% become approximately 42.86% and 57.14%. If the shares total less than 100%, directly linked actions outside the weighted groups divide the remainder equally. If there are none, that share stays unallocated.
+- **Counting actions.** An action counts once per goal. When an ancestor group and a subgroup both link to the same goal, the nearest linked group determines the action’s contribution. Older plans keep equal weighting per action until you explicitly link groups to goals.
+- **Waiting conditions.** Expand a goal’s **Linked actions and waiting conditions** section to add a condition, such as the release of an exam result, and link it to a preparation goal. Update the condition’s status and outcome manually.
+- **Completion.** In **Goals and preparation**, filter by year and completion status. A goal with actions is complete when progress reaches 100%, all linked actions are complete, and all waiting conditions are met. A goal with only waiting conditions follows their status. An empty goal displays **No actions set**. The percentage measures preparation through recorded work.
 
-进度表示具体行动的准备程度（Preparation progress），不表示成绩提升幅度或申请概率。一个行动在同一目标内只计一次，在不同目标中分别计入。空目标显示“尚未设置行动”。没有经验值、奖励、自动推荐、自动成绩获取或跨设备同步。
+## Navigate the timeline and dependency graph
 
-## 验证（Validation）
+Select a month on the yearly timeline to open the monthly view. The arrows move by year or month according to the view, and the year selector jumps directly to a year. Select **Refresh** to pick up changes made outside the browser.
+
+Groups start collapsed on the yearly timeline and in the graph. Click a group name or card to expand it in place, double-click for details, or right-click to choose either action.
+
+To draw a dependency, open the card menu (**⋯ → Link**). Choose **To a successor** and select the successor, or choose **From a prerequisite** and select the prerequisite. The arrow points from the prerequisite to the action that follows it. When you expand a group, incoming arrows connect to its starting nodes and outgoing arrows leave its ending nodes. An independent member connects on both sides. You can also set the order in the group’s own member graph.
+
+Drag a card to reposition it. **Arrange automatically** arranges cards by month and dependency. **Restore** returns to the last saved positions, and **Save position** saves the current arrangement. The same controls in a card’s menu apply to that card alone. The browser stores separate layouts for the overview and each group. Drag the lower-right handle to resize the canvas or select **Default size** for its default size.
+
+Zoom with the canvas controls or a trackpad pinch. As you zoom out, cards hide details in stages until each is a small square. The timeline stays above the canvas and follows horizontal movement. Month labels thin out until only years remain. Drag the background to pan, or choose **Fit diagram** to see the whole chain.
+
+To remove a dependency, open a card’s menu and select **Remove connection**. Click a highlighted arrow and confirm. If several connections share that arrow, choose the connection to remove. Click the background to leave selection mode.
+
+## Run the tests
+
+After installing the frontend dependencies, install the project-local Chromium browser once, then run the full suite:
 
 ```sh
-# 首次准备项目本地浏览器，不安装系统浏览器
 cd frontend
 PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium --no-shell
 cd ..
 make test
 ```
 
-`make test` 运行 C 核心测试（ASan／UBSan）、HTTP／CLI 集成测试、C 格式及文档／配置校验、TypeScript 与 Prettier 检查、生产构建和 Playwright 浏览器测试。集成测试使用临时数据库；浏览器测试端口为 18765 与 18766。沙箱环境须允许本机监听及浏览器进程。截图输出到 `build/mvp-desktop.png` 与 `build/mvp-mobile.png`。
+The suite runs C core tests with AddressSanitizer and UndefinedBehaviorSanitizer, HTTP and CLI integration tests, C formatting and documentation checks, TypeScript and Prettier checks, a production build, and Playwright browser tests. Browser tests start local servers on ports 18765 and 18766. A sandbox must allow loopback connections and browser processes. Desktop and mobile-width screenshots are written to `build/mvp-desktop.png` and `build/mvp-mobile.png`.
 
-## 提交前审核（Code review）
+## Local code review
 
-`scripts/review.py` 由开发者在本机维护。新克隆的副本可以直接构建和测试应用，审核脚本专用的测试会自动跳过。在已配置脚本的工作区，先用 `git add` 暂存准备提交的文件，再从项目根目录运行：
+Developers who maintain a local copy of `scripts/review.py` can use DeepSeek Harness to review a staged change. Fresh clones can build and test the application without that script. Review-specific tests that need it are skipped.
+
+Stage the files you intend to commit, inspect `git diff --cached`, then run:
 
 ```sh
-REVIEW_GOAL='空目标显示 0%，完成四项中的一项显示 25%' make review
+REVIEW_GOAL='Completing one of four equally weighted actions shows 25% progress' make review
 ```
 
-`REVIEW_GOAL` 可省略。命令把验收标准和暂存差异发送给 DeepSeek。二进制文件仅显示变更摘要。CLI 在独立临时目录以只读权限运行。发送前用 `git diff --cached` 检查范围和内容。脚本遇到 `data/`、常见数据库或密钥文件名时会停止；文件名筛查无法识别写在源码里的秘密。
+`REVIEW_GOAL` is optional. The command sends the staged diff and acceptance criteria to DeepSeek. Binary changes appear as summaries. The CLI runs read-only in a separate temporary directory. The script blocks known database and credential filenames and the root `data/` directory. Check the diff yourself for secrets embedded in source files.
 
-需要能执行 headless 任务的 DeepSeek Harness 及其模型凭据。脚本优先使用 `DSH_BIN` 指定的可执行文件绝对路径，然后查找 `PATH` 中的 `dsh`，在 macOS 上也可使用安装在“应用程序”中的 DeepSeek Harness 自带的 CLI。如果环境中没有 `DEEPSEEK_API_KEY`，命令通过临时配置启用 Harness 自带的凭据服务，由 CLI 使用已登录的 DeepSeek 账号和 deepseek-flash 模型。认证配置见 [DeepSeek 官方 headless 说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.zh.md)。
+The script uses the absolute executable path supplied in `DSH_BIN`, then looks for `dsh` on `PATH`, with a fallback to the CLI bundled in the macOS desktop app. Without `DEEPSEEK_API_KEY` in the environment, it uses a temporary configuration to access the signed-in DeepSeek account and the `deepseek-flash` model. See the [DeepSeek headless CLI guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md).
 
-读取终端报告，核实每条意见。修复后重新暂存并审核最终版本，运行 `make test` 后提交。命令返回 0 表示已输出报告或暂存区为空。CLI 出错、超过五分钟或报告为空时返回非零并提示“审核未完成”。`make test` 对审核入口使用离线测试替身。
+Read the report, verify any findings, and stage and review the final changes before running `make test`. Exit code zero means a report was produced or the staging area was empty. A CLI error, a five-minute timeout, or an empty report produces a nonzero exit code. The review integration tests use an offline CLI stand-in.
 
-## 开发入口（Development）
+## Development
 
-- `src/planner.h`、`src/planner.c`：业务命令、验证、事务、SQLite 数据访问与统一进度计算。核心不依赖 HTTP 或终端对象。
-- `src/cli.c`：精简 CLI；`src/server.c`：CivetWeb HTTP 适配器。
-- `frontend/src/main.tsx`：时间轴、表单、任务和条件界面；`frontend/src/api.ts`：通信。
-- `tests/` 与 `frontend/tests/`：核心、接口、持久化、文档、浏览器回归用例。
+| Files | Responsibility |
+| --- | --- |
+| `src/planner.c`, `src/planner.h` | Commands, validation, transactions, SQLite access, and progress calculations |
+| `src/cli.c`, `src/server.c` | CLI and CivetWeb HTTP adapters for the shared core |
+| `frontend/src/main.tsx`, `frontend/src/api.ts` | Browser views, forms, and API requests |
+| `tests/`, `frontend/tests/` | Core, integration, persistence, documentation, and browser tests |
 
-前端开发可分别运行 `./build/server data/planner.sqlite 8765 frontend/dist` 和 `npm --prefix frontend run dev`；Vite 仅代理 `/api` 到 C 服务，不计算业务进度。先执行一次 `make all build-ui`。
+For frontend development, run `make all build-ui` once. In one terminal, run `./build/server data/planner.sqlite 8765 frontend/dist`. In another, run `npm --prefix frontend run dev`. Vite proxies `/api` requests to the C server, where progress is calculated.
 
-## CLI 示例（Command-line interface）
+## CLI example
+
+The first command after the build reads your current plan. The remaining commands use a separate example database:
 
 ```sh
 make all
 ./build/planner data/planner.sqlite state
-./build/planner data/example.sqlite goal.save '{"title":"课程准备","month":"2026-10"}'
-./build/planner data/example.sqlite group.save '{"title":"挑战题","month":"2026-10","count":30,"goalIds":[1]}'
+./build/planner data/example.sqlite goal.save '{"title":"Course preparation","month":"2026-10"}'
+./build/planner data/example.sqlite group.save '{"title":"Practice problems","month":"2026-10","count":30,"goalIds":[1]}'
 ./build/planner data/example.sqlite action.complete '{"id":1,"done":true}'
 ./build/planner data/example.sqlite action.complete '{"id":1,"done":false}'
 ```
 
-示例使用独立数据库。ID 由命令结果返回，已有示例库可能分配不同 ID。正式服务只监听 `127.0.0.1`，没有账户登录与远程部署功能，按本机单人使用设计。
+These IDs assume a new example database. If you reuse one, use the goal ID returned by `goal.save` and check `state` for the action ID you want to update.
 
-## 第三方依赖（Dependencies）
+## Dependencies
 
-SQLite 使用系统 C API；[CivetWeb v1.16](https://github.com/civetweb/civetweb/tree/v1.16) 和 [cJSON v1.7.19](https://github.com/DaveGamble/cJSON/tree/v1.7.19) 固定源码及 MIT 许可证保存在 `vendor/`。前端版本见 `frontend/package-lock.json`。依赖来源和构建边界见 [vendor/README.md](vendor/README.md)。
+The backend links against the system SQLite C API. The repository includes the pinned CivetWeb v1.16 and cJSON v1.7.19 source files and their MIT licenses. Frontend versions are recorded in `frontend/package-lock.json`. See the [vendor notes and upstream sources](vendor/README.md).

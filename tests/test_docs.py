@@ -39,13 +39,19 @@ class ValidationTests(unittest.TestCase):
             source = (ROOT / path).read_text().split('int main(', 1)[0]
             for message in re.findall(r'"([^"\n]*[\u4e00-\u9fff][^"\n]*)"', source):
                 self.assertIn(message, catalog)
-        self.assertIn('设置 → 语言', (ROOT / 'README.md').read_text())
-        self.assertIn('Settings → Language', (ROOT / 'README.en.md').read_text())
+        chinese = (ROOT / 'README.zh-CN.md').read_text()
+        english = (ROOT / 'README.md').read_text()
+        self.assertIn('设置 → 语言', chinese)
+        self.assertIn('Settings → Language', english)
+        self.assertNotRegex(english, r'[\u4e00-\u9fff]')
+        self.assertIn('](README.zh-CN.md)', english)
+        self.assertIn('](README.md)', chinese)
+        self.assertIn('](README.md)', (ROOT / 'README.en.md').read_text())
 
     def test_canvas_controls_in_both_guides(self):
         catalog = json.loads((ROOT / 'frontend/src/en.json').read_text())
-        chinese = (ROOT / 'README.md').read_text()
-        english = (ROOT / 'README.en.md').read_text()
+        chinese = (ROOT / 'README.zh-CN.md').read_text()
+        english = (ROOT / 'README.md').read_text()
         for control in ('适合全图', '取消指向'):
             self.assertIn(control, chinese)
             self.assertIn(catalog[control], english)
@@ -81,7 +87,7 @@ class ValidationTests(unittest.TestCase):
         self.assertTrue(all(line.endswith(': unset') for line in attributes.stdout.splitlines()))
 
     def test_markdown_links_and_structure(self):
-        readmes = [ROOT / 'README.md', ROOT / 'README.en.md']
+        readmes = [ROOT / 'README.md', ROOT / 'README.zh-CN.md', ROOT / 'README.en.md']
         files = [*readmes, ROOT / 'vendor/README.md']
         files += [p for p in (ROOT / 'docs').glob('*.md')
                   if p.name.startswith('MVP') or p.name == 'PRODUCT_PLAN.md']
