@@ -15,9 +15,19 @@ npm --prefix frontend ci
 make run
 ```
 
-Open [My Path on your computer](http://127.0.0.1:8765). Your first plan starts empty. For subsequent launches, run `make run` or double-click `scripts/start.command` in Finder. Press Ctrl-C in the terminal to stop the server.
+Open [My Path on your computer](http://127.0.0.1:8765). For subsequent launches, run `make run` or double-click `scripts/start.command` in Finder. Press Ctrl-C in the terminal to stop the server. The server listens on `127.0.0.1` and requires no account.
 
-Changes are saved automatically to `data/planner.sqlite`. To back up your plan, stop the server and copy that file. The tests use temporary databases. Git ignores planner databases, build output, and installed frontend dependencies. The server listens on the loopback address (`127.0.0.1`) and requires no account.
+## Choose where to store your plan
+
+My Path saves changes automatically. With no folder selected, it uses `~/Library/Application Support/My Path/planner.sqlite`. If that file does not exist and the project already has a `data/planner.sqlite`, My Path opens the project copy.
+
+1. Stop the server with Ctrl-C.
+2. Double-click `scripts/choose-data-folder.command` in Finder or run `make data-folder` in the project root. Select a folder you manage outside the code repository.
+3. Start My Path again. The startup message shows the database path.
+
+If the folder already contains `planner.sqlite`, My Path opens that database. Otherwise, it copies your current database to the folder and keeps the original as a backup. If you have no database yet, it creates an empty one. My Path remembers your selection and saves future changes there. If the selected database is unavailable at startup, My Path reports an error and stops.
+
+To back up your plan, stop the server and copy the database file listed in the startup message. The tests use temporary databases. Git ignores databases under the project's `data/` directory.
 
 ## Track an action
 
@@ -85,7 +95,7 @@ Read the report, verify any findings, and stage and review the final changes bef
 | `frontend/src/main.tsx`, `frontend/src/api.ts` | Browser views, forms, and API requests |
 | `tests/`, `frontend/tests/` | Core, integration, persistence, documentation, and browser tests |
 
-For frontend development, run `make all build-ui` once. In one terminal, run `./build/server data/planner.sqlite 8765 frontend/dist`. In another, run `npm --prefix frontend run dev`. Vite proxies `/api` requests to the C server, where progress is calculated.
+For frontend development, run `make run` in one terminal and `npm --prefix frontend run dev` in another. Vite proxies `/api` requests to the C server, where progress is calculated.
 
 ## CLI example
 

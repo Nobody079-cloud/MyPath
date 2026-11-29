@@ -5,7 +5,7 @@ LDLIBS = -lsqlite3 -lpthread -lm
 CORE = src/planner.c build/cjson.o
 HTTP_FLAGS = -DNO_SSL -DNO_CGI -DNO_CACHING -DUSE_SERVER_STATS=0
 
-.PHONY: all test test-core test-api test-ui check format build-ui run review
+.PHONY: all test test-core test-api test-ui check format build-ui run data-folder review
 all: build/planner build/server
 build:
 	mkdir -p build
@@ -25,6 +25,7 @@ test-core: build/test_core
 	./build/test_core
 test-api: all
 	python3 tests/test_api.py
+	python3 tests/test_storage.py
 test-ui: all build-ui
 	cd frontend && npm run test:e2e
 check:
@@ -37,7 +38,9 @@ build-ui:
 	cd frontend && npm run build
 test: test-core test-api check test-ui
 run: all build-ui
-	./build/server data/planner.sqlite 8765 frontend/dist
+	python3 scripts/storage.py run
+data-folder:
+	python3 scripts/storage.py choose
 
 review:
 	@test -f scripts/review.py || { echo '审核未完成：此副本缺少本机审核脚本 scripts/review.py。' >&2; exit 1; }

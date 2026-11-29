@@ -13,11 +13,21 @@ npm --prefix frontend ci
 make run
 ```
 
-打开 [本机界面](http://127.0.0.1:8765)。以后可双击 `scripts/start.command`，或再次执行 `make run`；Ctrl-C 停止服务。首次启动为空白规划，测试和示例不会写入正式数据。
-
-默认数据库是 `data/planner.sqlite`。修改立即保存（Autosave），重启后继续读取同一文件。备份时先停止服务，再复制数据库文件；不要用临时测试库替换自己的规划。`data/`、编译输出及前端依赖均被各目录自己的 `.gitignore` 排除，不改动原有根目录忽略规则。
+打开 [本机界面](http://127.0.0.1:8765)。以后可以双击 `scripts/start.command`，也可以再次运行 `make run`。在终端按 Ctrl-C 停止服务。
 
 在「本机保存」下方打开齿轮按钮「设置 → 语言」，选择 English，再点击「Save」即可保存英文界面。颜色与主题在同一窗口的「外观 / Appearance」页调整。语言和外观可一起预览，取消会撤销本次修改。这些偏好保存在当前浏览器。
+
+## 选择数据文件夹（Data folder）
+
+规划自动保存（Autosave）。未选择文件夹时，默认数据库为 `~/Library/Application Support/My Path/planner.sqlite`。如果该文件不存在，但项目里已有 `data/planner.sqlite`，程序会打开项目里的数据库。
+
+1. 在终端按 Ctrl-C 停止服务。
+2. 在 Finder 双击 `scripts/choose-data-folder.command`，或在项目根目录运行 `make data-folder`。在代码仓库之外选择一个你自己管理的文件夹。
+3. 重新启动程序。终端的启动信息会显示数据库路径。
+
+如果所选文件夹已有 `planner.sqlite`，程序会打开该数据库。若文件夹中没有这个文件，程序会把当前数据库复制过去，原文件留作备份。如果你还没有规划数据库，程序会在所选文件夹创建空数据库。程序会记住所选文件夹，后续修改会保存到那里。启动时如果无法访问所选数据库，程序会提示错误并停止启动。
+
+备份时先停止服务，再复制启动信息显示的数据库文件。测试使用临时数据库。项目 `data/` 下的数据库会被 Git 忽略。
 
 ## 使用（Workflow）
 
@@ -75,7 +85,7 @@ REVIEW_GOAL='空目标显示 0%，完成四项中的一项显示 25%' make revie
 - `frontend/src/main.tsx`：时间轴、表单、任务和条件界面；`frontend/src/api.ts`：通信。
 - `tests/` 与 `frontend/tests/`：核心、接口、持久化、文档、浏览器回归用例。
 
-前端开发可分别运行 `./build/server data/planner.sqlite 8765 frontend/dist` 和 `npm --prefix frontend run dev`；Vite 仅代理 `/api` 到 C 服务，不计算业务进度。先执行一次 `make all build-ui`。
+前端开发时，在一个终端运行 `make run`，再在另一个终端运行 `npm --prefix frontend run dev`。Vite 将 `/api` 请求转发给 C 服务，业务进度由 C 服务计算。
 
 ## CLI 示例（Command-line interface）
 

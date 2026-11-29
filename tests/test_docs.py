@@ -115,6 +115,15 @@ class ValidationTests(unittest.TestCase):
                 self.assertTrue(databases, 'Missing CLI example')
                 self.assertEqual(set(databases), {'data/example.sqlite'})
 
+    def test_readmes_document_database_folder_selection(self):
+        for guide in ('README.md', 'README.zh-CN.md'):
+            with self.subTest(guide=guide):
+                text = (ROOT / guide).read_text()
+                for token in ('scripts/choose-data-folder.command', 'make data-folder',
+                              '~/Library/Application Support/My Path/planner.sqlite',
+                              'data/planner.sqlite'):
+                    self.assertIn(token, text)
+
     def test_teaching_plan(self):
         path = ROOT / 'docs/MVP_V1_C_TEACHING_PLAN.md'
         if not path.exists():
@@ -171,11 +180,17 @@ class ValidationTests(unittest.TestCase):
         self.assertIn(browser_tests, commands)
         self.assertLess(commands.index(build), commands.index(browser_tests))
 
-    def test_start_script(self):
-        script = ROOT / 'scripts/start.command'
-        self.assertTrue(script.stat().st_mode & 0o111, 'Launcher must be executable')
-        result = subprocess.run(['zsh', '-n', str(script)], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+    def test_launcher_scripts(self):
+        for name in ('start.command', 'choose-data-folder.command'):
+            with self.subTest(script=name):
+                script = ROOT / 'scripts' / name
+                self.assertTrue(script.stat().st_mode & 0o111, 'Launcher must be executable')
+                result = subprocess.run(['zsh', '-n', str(script)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('make run', (ROOT / 'scripts/start.command').read_text().splitlines())
+        launch = subprocess.run(['make', '-n', 'run'], cwd=ROOT, capture_output=True,
+                                text=True, check=True)
+        self.assertIn('python3 scripts/storage.py run', launch.stdout.splitlines())
 
 
 if __name__ == '__main__':
