@@ -35,9 +35,9 @@ static int finish(Planner *p, sqlite3_stmt *s) {
     sqlite3_finalize(s);
     return ok;
 }
-int planner_open(Planner *p, const char *path) {
+static int open_database(Planner *p, const char *path, int flags) {
     memset(p, 0, sizeof(*p));
-    if (sqlite3_open(path, &p->db) != SQLITE_OK) {
+    if (sqlite3_open_v2(path, &p->db, flags, NULL) != SQLITE_OK) {
         planner_close(p);
         return fail(p, 500, "无法打开数据库，请检查目录与写入权限");
     }
@@ -130,6 +130,12 @@ int planner_open(Planner *p, const char *path) {
         "request_key TEXT PRIMARY KEY NOT NULL,operation TEXT NOT NULL,"
         "payload TEXT NOT NULL,record_id INTEGER NOT NULL);"
         "PRAGMA user_version=5; COMMIT;");
+}
+int planner_open(Planner *p, const char *path) {
+    return open_database(p, path, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
+}
+int planner_open_existing(Planner *p, const char *path) {
+    return open_database(p, path, SQLITE_OPEN_READWRITE);
 }
 void planner_close(Planner *p) {
     if (p->db)

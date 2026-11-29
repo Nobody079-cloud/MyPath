@@ -1,10 +1,15 @@
 """Exercise database folder selection with temporary SQLite databases."""
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 import importlib.util
+from io import StringIO
+import json
+import os
 from pathlib import Path
 import sqlite3
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('storage', ROOT / 'scripts/storage.py')
@@ -38,6 +43,36 @@ class StorageTests(unittest.TestCase):
     def titles(self, path):
         with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as database:
             return database.execute('SELECT title FROM goals ORDER BY id').fetchall()
+
+    def helper(self, *args):
+        output = StringIO()
+        with mock.patch.object(storage, 'PROJECT', self.project):
+            with mock.patch.object(sys, 'argv', ['storage.py', *map(str, args)]):
+                with redirect_stdout(output):
+                    self.assertEqual(storage.main(), 0)
+        return json.loads(output.getvalue())
+
+    def test_picker_returns_selected_path_or_cancellation(self):
+        selected = self.folder('使用者的 Planning')
+        with mock.patch.object(storage.subprocess, 'check_output', return_value=os.fsencode(selected) + b'/\n') as picker:
+            self.assertEqual(self.helper('pick'), {'path': str(selected)})
+            picker.assert_called_once_with(['/usr/bin/osascript', '-e', storage.FOLDER_PICKER])
+        with mock.patch.object(storage.subprocess, 'check_output', return_value=b'\n'):
+            self.assertEqual(self.helper('pick'), {'path': None})
+
+    def test_prepare_copies_the_explicit_source_without_committing_the_selection(self):
+        self.seed(self.legacy, '旧规划')
+        configured = storage.select_folder(self.settings, self.project, self.folder('已选目录'))
+        active = self.folder('当前规划') / 'planner.sqlite'
+        self.seed(active, '当前规划')
+        target = self.folder('新目录') / 'planner.sqlite'
+        self.assertEqual(self.helper('prepare', active, target.parent),
+                         {'path': str(target), 'created': True})
+        self.assertEqual(self.helper('prepare', active, target.parent),
+                         {'path': str(target), 'created': False})
+        self.assertEqual(self.titles(target), [('当前规划',)])
+        self.assertEqual(self.titles(active), [('当前规划',)])
+        self.assertEqual(storage.database_path(self.settings, self.project), configured)
 
     def test_existing_default_takes_precedence_over_legacy(self):
         self.assertEqual(storage.database_path(self.settings, self.project), self.default)

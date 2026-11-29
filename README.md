@@ -21,13 +21,14 @@ Open [My Path on your computer](http://127.0.0.1:8765). For subsequent launches,
 
 My Path saves changes automatically. With no folder selected, it uses `~/Library/Application Support/My Path/planner.sqlite`. If that file does not exist and the project already has a `data/planner.sqlite`, My Path opens the project copy.
 
-1. Stop the server with Ctrl-C.
-2. Double-click `scripts/choose-data-folder.command` in Finder or run `make data-folder` in the project root. Select a folder you manage outside the code repository.
-3. Start My Path again. The startup message shows the database path.
+1. In My Path, open **Settings → Data → Choose folder**.
+2. In the macOS folder picker, select a folder you manage outside the code repository. My Path switches to that folder and refreshes the page. Cancel to keep your current database.
 
-If the folder already contains `planner.sqlite`, My Path opens that database. Otherwise, it copies your current database to the folder and keeps the original as a backup. If you have no database yet, it creates an empty one. My Path remembers your selection and saves future changes there. If the selected database is unavailable at startup, My Path reports an error and stops.
+If the folder already contains `planner.sqlite`, My Path opens that database. Otherwise, it copies your current database to the folder and keeps the original as a backup. My Path remembers your selection and saves future changes there. After switching, refresh any other open My Path tabs before saving changes.
 
-To back up your plan, stop the server and copy the database file listed in the startup message. The tests use temporary databases. Git ignores databases under the project's `data/` directory.
+If My Path cannot start because the selected database is unavailable, reconnect its folder or select a folder with an existing `planner.sqlite` while the server is stopped. Use `scripts/choose-data-folder.command` in Finder or run `make data-folder` from the project root. Then start My Path again.
+
+To back up your plan, check the database path in **Settings → Data**, stop the server, and copy that file. The tests use temporary databases. Git ignores databases under the project's `data/` directory.
 
 ## Track an action
 

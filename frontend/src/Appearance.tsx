@@ -1,6 +1,7 @@
 import { flushSync } from 'react-dom';
+import { chooseStorageFolder, loadStorage } from './api';
 import { useLanguage } from './Language';
-import type { Message } from './i18n';
+import { isMessage, type Message } from './i18n';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   applyTheme,
@@ -29,6 +30,12 @@ const modes = [
   ['light', '浅色'],
   ['dark', '深色'],
 ] as const;
+const settingsTabs = [
+  ['language', '语言'],
+  ['appearance', '外观'],
+  ['storage', '数据'],
+] as const;
+
 function subscribeDark(update: () => void) {
   darkQuery.addEventListener('change', update);
   return () => darkQuery.removeEventListener('change', update);
@@ -97,6 +104,66 @@ function ColorField({
   );
 }
 
+function StoragePanel({
+  choosing,
+  setChoosing,
+}: {
+  choosing: boolean;
+  setChoosing: (choosing: boolean) => void;
+}) {
+  const { t } = useLanguage();
+  const [storage, setStorage] = useState<Awaited<ReturnType<typeof loadStorage>>>();
+  const [error, setError] = useState<Message | ''>('');
+  useEffect(() => {
+    let active = true;
+    loadStorage().then(
+      (value) => {
+        if (active) setStorage(value);
+      },
+      (error: unknown) => {
+        if (active)
+          setError(error instanceof Error && isMessage(error.message) ? error.message : '请求失败');
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+  async function choose() {
+    setError('');
+    setChoosing(true);
+    try {
+      if ((await chooseStorageFolder()) !== null) window.location.reload();
+    } catch (error) {
+      setError(error instanceof Error && isMessage(error.message) ? error.message : '请求失败');
+    } finally {
+      setChoosing(false);
+    }
+  }
+  return (
+    <>
+      <h3>{t('当前数据库')}</h3>
+      {storage ? (
+        <p className="storage-path">{storage.path}</p>
+      ) : (
+        !error && <p role="status">{t('读取数据库位置…')}</p>
+      )}
+      {storage?.configurable ? (
+        <>
+          <p>{t('所选文件夹已有数据库时会打开它，否则会复制当前规划并保留原文件。')}</p>
+          <button className="storage-choose" type="button" disabled={choosing} onClick={choose}>
+            {t('选择文件夹')}
+          </button>
+        </>
+      ) : (
+        storage && <p>{t('请通过常规启动方式打开程序后更改数据库位置。')}</p>
+      )}
+      {choosing && <p role="status">{t('请在系统对话框中选择文件夹。')}</p>}
+      {error && <p role="alert">{t(error)}</p>}
+    </>
+  );
+}
+
 function Editor({
   settings,
   dark,
@@ -109,7 +176,8 @@ function Editor({
   onSave: (value: Preferences) => void;
 }) {
   const { locale, setLocale, t } = useLanguage();
-  const [tab, setTab] = useState<'language' | 'appearance'>('language');
+  const [tab, setTab] = useState<(typeof settingsTabs)[number][0]>('language');
+  const [choosingStorage, setChoosingStorage] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>(settings.mode);
   const [selected, setSelected] = useState(settings.selected);
@@ -213,14 +281,14 @@ function Editor({
       aria-labelledby="appearance-title"
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        if (!choosingStorage) onClose();
       }}
     >
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          save(e.currentTarget);
+          if (tab !== 'storage') save(e.currentTarget);
         }}
       >
         <header>
@@ -229,13 +297,14 @@ function Editor({
             type="button"
             className="close-appearance"
             aria-label={t('关闭设置')}
+            disabled={choosingStorage}
             onClick={onClose}
           >
             ×
           </button>
         </header>
         <div className="settings-tabs" role="tablist" aria-label={t('设置')}>
-          {(['language', 'appearance'] as const).map((id) => (
+          {settingsTabs.map(([id, label], index) => (
             <button
               key={id}
               type="button"
@@ -244,23 +313,24 @@ function Editor({
               aria-selected={tab === id}
               aria-controls={'panel-' + id}
               tabIndex={tab === id ? 0 : -1}
+              disabled={choosingStorage}
               onClick={() => setTab(id)}
               onKeyDown={(event) => {
                 if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
                 event.preventDefault();
-                const next =
+                const count = settingsTabs.length;
+                const nextIndex =
                   event.key === 'Home'
-                    ? 'language'
+                    ? 0
                     : event.key === 'End'
-                      ? 'appearance'
-                      : id === 'language'
-                        ? 'appearance'
-                        : 'language';
+                      ? count - 1
+                      : (index + count + (event.key === 'ArrowRight' ? 1 : -1)) % count;
+                const next = settingsTabs[nextIndex][0];
                 setTab(next);
                 dialog.current?.querySelector<HTMLButtonElement>('#tab-' + next)?.focus();
               }}
             >
-              {t(id === 'language' ? '语言' : '外观')}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -374,18 +444,31 @@ function Editor({
             </label>
           )}
         </div>
-        {error && (
+        <div
+          role="tabpanel"
+          id="panel-storage"
+          aria-labelledby="tab-storage"
+          className="appearance-body"
+          hidden={tab !== 'storage'}
+        >
+          {tab === 'storage' && (
+            <StoragePanel choosing={choosingStorage} setChoosing={setChoosingStorage} />
+          )}
+        </div>
+        {error && tab !== 'storage' && (
           <p className="settings-error" role="alert">
             {t(error)}
           </p>
         )}
         <footer>
-          <button type="button" onClick={onClose}>
-            {t('取消')}
+          <button type="button" onClick={onClose} disabled={choosingStorage}>
+            {t(tab === 'storage' ? '关闭' : '取消')}
           </button>
-          <button className="save-appearance" type="submit">
-            {t('保存')}
-          </button>
+          {tab !== 'storage' && (
+            <button className="save-appearance" type="submit">
+              {t('保存')}
+            </button>
+          )}
         </footer>
       </form>
     </dialog>

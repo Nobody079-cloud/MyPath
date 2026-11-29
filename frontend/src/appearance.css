@@ -274,10 +274,15 @@ dialog.appearance-panel[data-scheme='dark'] {
   border-top: 1px solid var(--line);
   justify-content: flex-end;
 }
-.appearance-panel .save-appearance {
+.appearance-panel .save-appearance,
+.appearance-panel .storage-choose {
   background: var(--accent);
   color: var(--on-accent);
   border-color: var(--line);
+}
+.storage-path {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
 }
 @media (max-width: 700px) {
   dialog.appearance-panel {
@@ -294,7 +299,7 @@ dialog.appearance-panel[data-scheme='dark'] {
   .appearance-panel footer {
     padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
-  dialog.appearance-panel[data-tab='language'] {
+  dialog.appearance-panel:is([data-tab='language'], [data-tab='storage']) {
     height: auto;
     max-height: 78dvh;
   }

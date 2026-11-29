@@ -12,6 +12,7 @@ typedef struct {
 
 /* Each caller owns a connection. Returned JSON is owned by the caller. */
 int planner_open(Planner *planner, const char *path);
+int planner_open_existing(Planner *planner, const char *path);
 void planner_close(Planner *planner);
 cJSON *planner_snapshot(Planner *planner);
 /* op: goal.save, group.save, action.save, action.complete, action.log, condition.save,

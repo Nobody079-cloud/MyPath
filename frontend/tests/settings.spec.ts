@@ -18,6 +18,94 @@ test('settings sits directly below local save on desktop and mobile', async ({ p
   }
 });
 
+test('choose the database folder from Data settings', async ({ page }) => {
+  let currentPath = '/Users/test/My Path/planner.sqlite';
+  const newPath = '/Users/test/Documents/我的规划/planner.sqlite';
+  let choices = 0;
+  let continueChoosing = () => {};
+  const firstChoice = new Promise<void>((resolve) => {
+    continueChoosing = resolve;
+  });
+  await page.route('**/api/storage', (route) =>
+    route.fulfill({ json: { path: currentPath, configurable: true } }),
+  );
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ response, json: { ...data, storageRevision: 'first' } });
+  });
+  await page.route('**/api/command', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ op: 'storage.choose', data: {} });
+    expect(route.request().headers()['x-planner-storage-revision']).toBe('first');
+    choices++;
+    if (choices === 1) {
+      await firstChoice;
+      return route.fulfill({ json: { path: null } });
+    }
+    if (choices === 2) {
+      return route.fulfill({
+        status: 409,
+        json: { error: '数据库已更换，请刷新页面后重试。' },
+      });
+    }
+    currentPath = newPath;
+    return route.fulfill({ json: { path: newPath } });
+  });
+  const loaded = page.waitForResponse('**/api/state');
+  await page.goto('/');
+  await loaded;
+  const settings = page.getByRole('button', { name: '设置', exact: true });
+  await settings.click();
+  const panel = page.getByRole('dialog');
+  await panel.getByRole('tab', { name: '语言' }).press('End');
+  await expect(panel.getByRole('tab', { name: '数据' })).toBeFocused();
+  await expect(panel.getByText(currentPath, { exact: true })).toBeVisible();
+  const choose = panel.getByRole('button', { name: '选择文件夹' });
+  await choose.click();
+  await expect(panel.getByRole('status')).toHaveText('请在系统对话框中选择文件夹。');
+  await expect(choose).toBeDisabled();
+  continueChoosing();
+  await expect(choose).toBeEnabled();
+  await expect(panel.getByText(currentPath, { exact: true })).toBeVisible();
+  await choose.click();
+  await expect(panel.getByRole('alert')).toHaveText('数据库已更换，请刷新页面后重试。');
+  const reloadedState = page.waitForResponse('**/api/state');
+  await choose.click();
+  await reloadedState;
+  await settings.click();
+  await panel.getByRole('tab', { name: '数据' }).click();
+  await expect(panel.getByText(newPath, { exact: true })).toBeVisible();
+});
+
+const revisionChanges = [
+  ['between managed databases', 'old', 'new'],
+  ['from an unmanaged database', undefined, 'new'],
+  ['to an unmanaged database', 'old', undefined],
+] as const;
+
+for (const [transition, initialRevision, nextRevision] of revisionChanges) {
+  test(`refresh discards old drafts after switching ${transition}`, async ({ page }) => {
+    let revision: string | undefined = initialRevision;
+    await page.route('**/api/state', async (route) => {
+      const response = await route.fetch();
+      const state = await response.json();
+      await route.fulfill({ response, json: { ...state, storageRevision: revision } });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: '新建', exact: true }).click();
+    await page.getByRole('button', { name: '目标', exact: true }).click();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('名称', { exact: true }).fill('旧数据库草稿');
+    revision = nextRevision;
+    const navigated = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame());
+    // Invoke the normal refresh handler while the native dialog keeps its button inert.
+    await page.getByRole('button', { name: '刷新', includeHidden: true }).dispatchEvent('click');
+    await navigated;
+    await expect(page.getByRole('status').filter({ hasText: '数据已读取' })).toBeVisible();
+    await expect(form).toHaveCount(0);
+  });
+}
+
 test('language and appearance preview together, recover validation errors and keep legacy themes', async ({
   page,
 }) => {

@@ -26,6 +26,7 @@ test-core: build/test_core
 test-api: all
 	python3 tests/test_api.py
 	python3 tests/test_storage.py
+	python3 tests/test_storage_api.py
 test-ui: all build-ui
 	cd frontend && npm run test:e2e
 check:
