@@ -1,5 +1,69 @@
 import { expect, test } from '@playwright/test';
 
+test('open objects from the overview and member diagram without replacing single-click selection', async ({
+  page,
+  request,
+}) => {
+  const month = '2048-09';
+  async function save(op: string, title: string, fields: object = {}) {
+    const response = await request.post('/api/command', {
+      data: { op, data: { title, month, ...fields } },
+    });
+    await expect(response).toBeOK();
+    return Number((await response.json()).id);
+  }
+  const goal = await save('goal.save', '提交实习资料');
+  const preparation = await save('goal.save', '整理实习简历');
+  const condition = await save('condition.save', '等导师确认推荐信', {
+    goalId: goal,
+    preparationGoalId: preparation,
+    status: 'waiting',
+  });
+  const group = await save('group.save', '申请材料归档', { count: 0, goalIds: [] });
+  const action = await save('action.save', '保存推荐信', { groupId: group, goalIds: [goal] });
+  const node = (key: string) => page.locator(`[data-workflow-node="${key}"]`);
+  async function closeDetails(title: string) {
+    const dialog = page.getByRole('dialog', { name: title, exact: true });
+    await expect(dialog).toBeVisible();
+    await dialog.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
+  await page.goto('/#workflow');
+  for (const [key, title] of [
+    [`goal-${goal}`, '提交实习资料'],
+    [`goal-${preparation}`, '整理实习简历'],
+    [`condition-${condition}`, '等导师确认推荐信'],
+  ]) {
+    await node(key).dblclick();
+    await closeDetails(title);
+  }
+  await page.getByRole('button', { name: '查看等导师确认推荐信详情' }).press('Enter');
+  await closeDetails('等导师确认推荐信');
+  const groupNode = node(`group-${group}`);
+  await groupNode.click();
+  await groupNode.press('Enter');
+  await expect(groupNode).toHaveAttribute('aria-expanded', 'true');
+  await expect(page).toHaveURL(/#workflow$/);
+  await groupNode.press('Enter');
+  await expect(groupNode).toHaveAttribute('aria-expanded', 'false');
+  await node(`group-${group}`).dblclick();
+  await expect(page).toHaveURL(new RegExp(`#groups/${group}/details$`));
+  await page.goto('/#groups/' + group);
+  await node(`action-${action}`).click();
+  await expect(page.getByRole('region', { name: '选中节点详情' })).toContainText('保存推荐信');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await node(`action-${action}`).click();
+  await expect(node(`action-${action}`)).toHaveAttribute('aria-pressed', 'false');
+  await node(`action-${action}`).dblclick();
+  await closeDetails('保存推荐信');
+  await node(`action-${action}`).click({ button: 'right' });
+  await page
+    .getByRole('group', { name: '保存推荐信的操作' })
+    .getByRole('button', { name: '详情', exact: true })
+    .click();
+  await closeDetails('保存推荐信');
+});
+
 test('a running v3 server still shows the existing plan until restart', async ({ page }) => {
   await page.route('**/api/state', (route) =>
     route.fulfill({

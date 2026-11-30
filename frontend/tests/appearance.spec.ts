@@ -40,7 +40,7 @@ test('preview, save both palettes, restore and switch named themes across views'
   await expect(root).toHaveCSS('color-scheme', 'dark');
   await expect(page.locator('.intro .primary')).toHaveCSS('background-color', 'rgb(187, 204, 221)');
   await page.emulateMedia({ colorScheme: 'light' });
-  for (const label of ['目标与准备', '任务组', '图示', '年度时间轴']) {
+  for (const label of ['目标', '对象管理', '图示', '年度时间轴']) {
     const nav = page.getByRole('navigation').getByRole('button', { name: label });
     await nav.click();
     await expect(nav).toHaveCSS('color', 'rgb(129, 50, 105)');

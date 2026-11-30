@@ -247,19 +247,21 @@ test('drop and re-grab a node at either edge without jumping, and cancel a touch
   await page.mouse.up();
 
   // A third drag uses a real touch cancellation while its pointer is still outside the viewport.
+  const touch = await page.context().newCDPSession(page);
+  // Measure after switching pointer types: the action controls above the canvas resize for touch.
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   const next = await bounds(card);
   const viewAfter = await bounds(view);
+  const touchX = Math.round(next.x + next.width * 0.3);
   const touchStartY = Math.round(next.y + next.height * 0.8);
   const touchTargetY = Math.round(viewAfter.y - 48);
-  const touch = await page.context().newCDPSession(page);
-  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await touch.send('Input.dispatchTouchEvent', {
     type: 'touchStart',
-    touchPoints: [{ x, y: touchStartY }],
+    touchPoints: [{ x: touchX, y: touchStartY }],
   });
   await touch.send('Input.dispatchTouchEvent', {
     type: 'touchMove',
-    touchPoints: [{ x, y: touchTargetY }],
+    touchPoints: [{ x: touchX, y: touchTargetY }],
   });
   const atTop = await neighborInView();
   await expect.poll(neighborInView).toBeGreaterThan(atTop + 90);

@@ -25,6 +25,7 @@ export function ActionRow({
   goals,
   todayEntries,
   busy,
+  onOpen,
   onComplete,
   onEdit,
   onLog,
@@ -34,6 +35,7 @@ export function ActionRow({
   goals: string[];
   todayEntries: ProgressEntry[];
   busy: boolean;
+  onOpen: () => void;
   onComplete: (done: boolean) => Promise<boolean>;
   onEdit: () => void;
   onLog: (data: LogCommand) => Promise<boolean>;
@@ -56,22 +58,37 @@ export function ActionRow({
       data-testid={`${focus ? 'focus-' : ''}action-${id}`}
     >
       {targetAmount === null ? (
-        <label className="action-check">
-          <input
-            type="checkbox"
-            checked={pendingDone ?? done}
-            disabled={busy}
-            onChange={async (e) => {
-              const checked = e.target.checked;
-              setPendingDone(checked);
-              await onComplete(checked);
-              setPendingDone(null);
-            }}
-          />
-          <span>{title}</span>
-        </label>
+        <div className="action-check">
+          <label className="action-completion-target">
+            <input
+              type="checkbox"
+              aria-label={title}
+              checked={pendingDone ?? done}
+              disabled={busy}
+              onChange={async (e) => {
+                const checked = e.target.checked;
+                setPendingDone(checked);
+                await onComplete(checked);
+                setPendingDone(null);
+              }}
+            />
+          </label>
+          <button
+            className="object-title"
+            onClick={onOpen}
+            title={t('查看{name}详情', { name: title })}
+          >
+            {title}
+          </button>
+        </div>
       ) : (
-        <strong className="tracked-title">{title}</strong>
+        <button
+          className="object-title tracked-title"
+          onClick={onOpen}
+          title={t('查看{name}详情', { name: title })}
+        >
+          {title}
+        </button>
       )}
       <div className="action-meta">
         {!focus && <span>{monthText(locale, action.scheduledMonth)}</span>}

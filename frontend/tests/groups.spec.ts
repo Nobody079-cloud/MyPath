@@ -10,13 +10,13 @@ test('manage nested groups, complete their actions and recalculate goal weights'
   const month = '2036-04';
   const nav = page.getByRole('navigation', { name: '我的规划' });
   const dialog = page.getByRole('dialog');
-  const manager = page.getByRole('region', { name: '任务组管理', exact: true });
+  const manager = page.getByRole('region', { name: '对象管理', exact: true });
   const actions = page.getByRole('region', { name: '组内行动', exact: true });
   const details = page.getByRole('region', { name: '任务组详情', exact: true });
   const map = page.getByRole('region', { name: '组内关系图' });
   const link = (name: string) => page.getByRole('link', { name, exact: true });
   const manage = async () => {
-    await nav.getByRole('button', { name: '任务组', exact: true }).click();
+    await nav.getByRole('button', { name: '对象管理', exact: true }).click();
     await expect(page).toHaveURL(/#groups$/);
     await expect(manager).toBeVisible();
   };
@@ -33,10 +33,16 @@ test('manage nested groups, complete their actions and recalculate goal weights'
     await dialog.getByLabel('目标占比').fill(String(weight));
     await dialog.getByRole('checkbox', { name: new RegExp(goal) }).check();
     await save('任务组');
-    await manager.getByRole('link', { name: title, exact: true }).click();
+    await manager
+      .getByRole('listitem')
+      .filter({
+        has: page.getByRole('button', { name: `查看${title}详情`, exact: true }),
+      })
+      .getByRole('link', { name: '组内成员' })
+      .click();
   };
   const goalProgress = async (expected: string) => {
-    await nav.getByRole('button', { name: '目标与准备' }).click();
+    await nav.getByRole('button', { name: '目标', exact: true }).click();
     const card = page
       .getByRole('article')
       .filter({ has: page.getByRole('heading', { name: goal }) });
@@ -45,7 +51,10 @@ test('manage nested groups, complete their actions and recalculate goal weights'
 
   await page.goto('/');
   await page.getByRole('button', { name: '新建', exact: true }).click();
-  await page.getByRole('button', { name: '目标', exact: true }).click();
+  await page
+    .getByRole('group', { name: '新建类型' })
+    .getByRole('button', { name: '目标', exact: true })
+    .click();
   await dialog.getByLabel('名称', { exact: true }).fill(goal);
   await dialog.getByLabel('安排月份').fill(month);
   await save('目标');
@@ -58,7 +67,12 @@ test('manage nested groups, complete their actions and recalculate goal weights'
   await dialog.getByLabel('具体行动数量').fill('1');
   await save('任务组');
   await expect(map.locator('[data-workflow-node]').filter({ hasText: child })).toBeVisible();
-  await link(child).click();
+  await page
+    .getByRole('region', { name: '子任务组', exact: true })
+    .getByRole('listitem')
+    .filter({ hasText: child })
+    .getByRole('link', { name: '组内成员' })
+    .click();
   const childURL = page.url();
   await expect(page).toHaveURL(/#groups\/\d+$/);
   await page.getByRole('button', { name: '添加行动' }).click();
@@ -105,4 +119,64 @@ test('manage nested groups, complete their actions and recalculate goal weights'
   await page.goto(parentDetailsURL);
   await expect(details.getByText('40%', { exact: true })).toBeVisible();
   await expect(details.getByText('折算占比 33.33%', { exact: true })).toBeVisible();
+});
+
+test('object management lists all four types and opens their details from the title', async ({
+  page,
+  request,
+}) => {
+  const month = '2042-08';
+  async function create(kind: string, title: string, fields: object = {}) {
+    const response = await request.post('/api/command', {
+      data: { op: kind + '.save', data: { title, month, ...fields } },
+    });
+    expect(response.ok()).toBeTruthy();
+    return Number((await response.json()).id);
+  }
+  const goal = await create('goal', '续借实验仪器', { purpose: '预约下一周的量测时间' });
+  const group = await create('group', '准备续借材料', { count: 0, goalIds: [goal] });
+  await create('action', '上传仪器使用记录', { groupId: group, month: null, goalIds: [goal] });
+  await create('condition', '实验室回复', {
+    goalId: goal,
+    status: 'waiting',
+    result: '实验员周五前回复',
+  });
+  await page.goto('/#groups');
+  const manager = page.getByRole('region', { name: '对象管理', exact: true });
+  for (const [type, title] of [
+    ['目标', '续借实验仪器'],
+    ['任务组', '准备续借材料'],
+    ['行动', '上传仪器使用记录'],
+    ['等待条件', '实验室回复'],
+  ]) {
+    await expect(
+      manager.getByRole('region', { name: type, exact: true }).getByText(title, { exact: true }),
+    ).toBeVisible();
+  }
+  const filter = manager.getByRole('combobox', { name: '对象类型' });
+  await filter.selectOption('condition');
+  await expect(manager.getByRole('region', { name: '行动', exact: true })).toHaveCount(0);
+  await manager.getByText('实验室回复', { exact: true }).dblclick();
+  const conditionDetail = page.getByRole('dialog', { name: '实验室回复' });
+  await expect(conditionDetail).toContainText('实验员周五前回复');
+  await page.keyboard.press('Escape');
+  await expect(conditionDetail).not.toBeVisible();
+  await filter.selectOption('all');
+  const goalButton = manager.getByRole('button', { name: '查看续借实验仪器详情' });
+  await goalButton.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: '续借实验仪器' })).toContainText(
+    '预约下一周的量测时间',
+  );
+  await page.keyboard.press('Escape');
+  await manager.getByText('上传仪器使用记录', { exact: true }).dblclick();
+  await expect(page.getByRole('dialog', { name: '上传仪器使用记录' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await manager.getByText('准备续借材料', { exact: true }).dblclick();
+  await expect(page).toHaveURL(new RegExp('#groups/' + group + '/details$'));
+  await expect(
+    page
+      .getByRole('region', { name: '任务组详情', exact: true })
+      .getByRole('heading', { name: '准备续借材料' }),
+  ).toBeVisible();
 });

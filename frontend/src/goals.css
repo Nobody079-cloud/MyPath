@@ -70,6 +70,48 @@
   color: var(--success);
   background: var(--success-bg);
 }
+.goal-card,
+.condition-card,
+.goal-year-list > li {
+  position: relative;
+  isolation: isolate;
+}
+.goal-year-list .goal-card {
+  position: static;
+  isolation: auto;
+}
+.card-detail-title,
+.related-object-title {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.card-detail-title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.card-detail-title:hover:not(:disabled) {
+  /* A filter would make this button the containing block for its stretched hit area. */
+  filter: none;
+}
+.goal-card > .card-top button,
+.condition-card > .card-top button,
+.goal-links {
+  position: relative;
+  z-index: 1;
+}
+.related-object-title,
+.goal-links .card-detail-title,
+.card-detail-title:is(:hover, :focus-visible) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
 .goal-list-empty {
   margin-top: 24px;
   padding: 28px 18px;

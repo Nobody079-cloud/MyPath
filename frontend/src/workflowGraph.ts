@@ -19,12 +19,13 @@ const conditionStatus = {
 } as const satisfies Record<Condition['status'], string>;
 
 export type DiagramNode = {
+  id: number;
   key: string;
   month: string;
   title: string;
   status: string;
 } & (
-  | { kind: 'group'; id: number; parentId: number | null }
+  | { kind: 'group'; parentId: number | null }
   | { kind: 'action'; parentId: number | null }
   | { kind: 'condition'; result: string }
   | { kind: 'goal' | 'preparation' }
@@ -149,6 +150,7 @@ export function buildDiagram(
         : `${a.done ? t('已达标') : t('累计')} ${a.totalAmount}/${a.targetAmount} ${a.unit}`.trim();
     nodes.set(key, {
       key,
+      id: a.id,
       kind: 'action',
       parentId: a.groupId,
       title: a.title,
@@ -176,6 +178,7 @@ export function buildDiagram(
     const key = `goal-${goal.id}`;
     nodes.set(key, {
       key,
+      id: goal.id,
       kind: preparations.has(goal.id) ? 'preparation' : 'goal',
       month: goal.month,
       title: goal.title,
@@ -188,6 +191,7 @@ export function buildDiagram(
     const key = `condition-${c.id}`;
     nodes.set(key, {
       key,
+      id: c.id,
       kind: 'condition',
       month: c.month,
       title: c.title,

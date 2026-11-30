@@ -1,7 +1,9 @@
 import { useLanguage } from './Language';
 import { actionCount, monthText } from './i18n';
-import { Fragment, type ReactNode } from 'react';
-import type { Action, Group, State } from './types';
+import { Fragment, useState, type ReactNode } from 'react';
+import type { Action, Group, Kind, State } from './types';
+import { labels } from './NewItem';
+import { conditionStatuses } from './ObjectDetail';
 import { Workflow, type WorkflowProps } from './Workflow';
 import './groups.css';
 
@@ -12,47 +14,142 @@ interface GroupsViewProps {
   busy: boolean;
   onDependency: WorkflowProps['onDependency'];
   onEdit: (group: Group) => void;
-  onCreate: (kind: 'action' | 'group', parent: Group | null) => void;
+  onCreate: (kind: Kind, parent: Group | null) => void;
+  onOpen: (kind: Kind, id: number) => void;
   renderAction: (action: Action) => ReactNode;
 }
 
-function GroupList({ groups, byId }: { groups: Group[]; byId: Map<number, Group> }) {
+type ListedObject = {
+  id: number;
+  title: string;
+  month: string;
+  status: string;
+  context?: string;
+};
+
+function ObjectList({
+  kind,
+  objects,
+  onOpen,
+}: {
+  kind: Kind;
+  objects: ListedObject[];
+  onOpen: GroupsViewProps['onOpen'];
+}) {
   const { t, locale } = useLanguage();
   return (
     <ul className="groups-list">
-      {groups.map((group) => {
-        const parent = group.parentId === null ? undefined : byId.get(group.parentId);
-        return (
-          <li key={group.id}>
-            <div>
-              <a className="group-title-link" href={`#groups/${group.id}`}>
-                {group.title}
-              </a>
-              <p>
-                <time dateTime={group.month}>{monthText(locale, group.month)}</time>
-                {parent && (
-                  <>
-                    {' '}
-                    {t('· 上级：')}
-                    {parent.title}
-                  </>
-                )}
-              </p>
-            </div>
-            <span className="groups-tally">
-              {group.completed} / {actionCount(t, group.total)}
+      {objects.map(({ id, title, month, status, context }) => (
+        <li key={id}>
+          <button
+            type="button"
+            className="object-entry"
+            aria-label={t('查看{name}详情', { name: title })}
+            onClick={() => onOpen(kind, id)}
+          >
+            <span className="object-copy">
+              <strong>{title}</strong>
+              <small>
+                <time dateTime={month}>{monthText(locale, month)}</time>
+                {context && <> {context}</>}
+              </small>
             </span>
-            <a
-              className="groups-link"
-              aria-label={t('查看{name}详情', { name: group.title })}
-              href={`#groups/${group.id}/details`}
-            >
-              {t('详情')}
+            <span className="groups-tally">{status}</span>
+            <span className="object-arrow" aria-hidden="true">
+              ›
+            </span>
+          </button>
+          {kind === 'group' && (
+            <a className="groups-link" href={`#groups/${id}`}>
+              {t('组内成员')}
             </a>
-          </li>
-        );
-      })}
+          )}
+        </li>
+      ))}
     </ul>
+  );
+}
+
+const kinds = ['goal', 'group', 'action', 'condition'] as const;
+const createLabels = {
+  goal: '新建目标',
+  group: '新建任务组',
+  action: '新建行动',
+  condition: '新建等待条件',
+} as const;
+function ObjectManagement({
+  state,
+  groups,
+  busy,
+  onCreate,
+  onOpen,
+}: Pick<GroupsViewProps, 'state' | 'busy' | 'onCreate' | 'onOpen'> & { groups: ListedObject[] }) {
+  const { t } = useLanguage();
+  const [filter, setFilter] = useState<Kind | 'all'>('all');
+  const listings = {
+    goal: state.goals.map((goal) => ({
+      ...goal,
+      status: `${goal.completed} / ${actionCount(t, goal.total)}`,
+    })),
+    group: groups,
+    action: state.actions.map((action) => ({
+      ...action,
+      month: action.scheduledMonth,
+      status:
+        action.targetAmount === null
+          ? t(action.done ? '已完成' : '未完成')
+          : `${action.totalAmount}/${action.targetAmount} ${action.unit}`,
+    })),
+    condition: state.conditions.map((condition) => ({
+      ...condition,
+      status: t(conditionStatuses[condition.status]),
+    })),
+  };
+  return (
+    <section className="groups-page" aria-label={t('对象管理')}>
+      <header className="groups-heading">
+        <h2>{t('对象管理')}</h2>
+        <label className="object-filter">
+          {t('对象类型')}
+          <select
+            value={filter}
+            onChange={(event) =>
+              setFilter(kinds.find((kind) => kind === event.target.value) ?? 'all')
+            }
+          >
+            <option value="all">{t('全部')}</option>
+            {kinds.map((kind) => (
+              <option key={kind} value={kind}>
+                {t(labels[kind])}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+      {kinds
+        .filter((kind) => filter === 'all' || filter === kind)
+        .map((kind) => (
+          <section key={kind} className="groups-section" aria-label={t(labels[kind])}>
+            <header>
+              <h3>{t(labels[kind])}</h3>
+              <button
+                className="outline"
+                type="button"
+                disabled={busy || (kind === 'condition' && !state.goals.length)}
+                onClick={() => onCreate(kind, null)}
+              >
+                {t(createLabels[kind])}
+              </button>
+            </header>
+            {kind === 'condition' && !state.goals.length && (
+              <p className="groups-empty">{t('创建目标后即可添加等待条件')}</p>
+            )}
+            {listings[kind].length > 0 && (
+              <ObjectList kind={kind} objects={listings[kind]} onOpen={onOpen} />
+            )}
+          </section>
+        ))}
+    </section>
   );
 }
 
@@ -63,22 +160,29 @@ export function GroupsView({
   busy,
   onEdit,
   onCreate,
+  onOpen,
   renderAction,
   onDependency,
 }: GroupsViewProps) {
   const { t, locale } = useLanguage();
   const byId = new Map(state.groups.map((group) => [group.id, group]));
+  function listGroup(group: Group): ListedObject {
+    const parent = group.parentId === null ? undefined : byId.get(group.parentId);
+    return {
+      ...group,
+      status: `${group.completed} / ${actionCount(t, group.total)}`,
+      context: parent && t('· 上级：') + parent.title,
+    };
+  }
   if (groupId === null)
     return (
-      <section className="groups-page" aria-label={t('任务组管理')}>
-        <header className="groups-heading">
-          <h2>{t('任务组管理')}</h2>
-          <button className="outline" disabled={busy} onClick={() => onCreate('group', null)}>
-            {t('新建任务组')}
-          </button>
-        </header>
-        {state.groups.length > 0 && <GroupList groups={state.groups} byId={byId} />}
-      </section>
+      <ObjectManagement
+        state={state}
+        groups={state.groups.map(listGroup)}
+        busy={busy}
+        onCreate={onCreate}
+        onOpen={onOpen}
+      />
     );
   const group = byId.get(groupId);
   if (!group)
@@ -86,7 +190,7 @@ export function GroupsView({
       <section className="groups-page">
         <h2>{t('未找到任务组')}</h2>
         <a className="groups-link" href="#groups">
-          {t('返回任务组管理')}
+          {t('返回对象管理')}
         </a>
       </section>
     );
@@ -99,7 +203,7 @@ export function GroupsView({
   return (
     <section className="groups-page" aria-label={details ? t('任务组详情') : t('任务组成员')}>
       <nav className="groups-path" aria-label={t('任务组路径')}>
-        <a href="#groups">{t('任务组管理')}</a>
+        <a href="#groups">{t('对象管理')}</a>
         {parent && (
           <>
             <span aria-hidden="true">/</span>
@@ -163,7 +267,13 @@ export function GroupsView({
                 );
                 return (
                   <li key={goal.id}>
-                    <strong>{goal.title}</strong>
+                    <button
+                      type="button"
+                      className="group-title-link"
+                      onClick={() => onOpen('goal', goal.id)}
+                    >
+                      {goal.title}
+                    </button>
                     {allocated > 100 && (
                       <span>
                         {t('折算占比')}{' '}
@@ -188,7 +298,9 @@ export function GroupsView({
                 {t('添加子任务组')}
               </button>
             </header>
-            {children.length > 0 && <GroupList groups={children} byId={byId} />}
+            {children.length > 0 && (
+              <ObjectList kind="group" objects={children.map(listGroup)} onOpen={onOpen} />
+            )}
           </section>
           <section aria-label={t('组内行动')} className="groups-section">
             <header>
@@ -211,6 +323,7 @@ export function GroupsView({
               state={state}
               groupId={groupId}
               busy={busy}
+              onOpen={onOpen}
               onDependency={onDependency}
             />
           )}

@@ -19,6 +19,7 @@ import {
   cardWidth,
   nodeLabels,
   type Connection,
+  type DiagramNode,
   type WorkflowGraph,
 } from './workflowGraph';
 import { edgePath } from './workflowEdgePath';
@@ -123,8 +124,8 @@ interface CanvasProps {
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
   scopeKey?: string;
-  onOpenGroup?: (id: number) => void;
-  onGroupDetails?: (id: number) => void;
+  onOpenGroup: (id: number) => void;
+  onDetails: (node: DiagramNode) => void;
 }
 
 export function WorkflowCanvas({ scopeKey = 'overview', ...props }: CanvasProps) {
@@ -139,7 +140,7 @@ function Canvas({
   selectedKey,
   onSelect,
   onOpenGroup,
-  onGroupDetails,
+  onDetails,
   busy,
   expanded,
   groupNames,
@@ -160,7 +161,7 @@ function Canvas({
   const [link, setLink] = useState<{ key: string; direction: 'out' | 'in' } | null>(null);
   const [unlink, setUnlink] = useState<{ key: string; edge: string | null } | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null);
-  const pendingGroup = useRef<{ id: number; timer: number } | null>(null);
+  const previousClick = useRef<{ key: string; timer?: number } | null>(null);
   const [preview, setPreview] = useState<Change | null>(null);
   const [exposedNode, setExposedNode] = useState<string | null>(null);
   const [menuKey, setMenuKey] = useState<string | null>(null);
@@ -201,7 +202,7 @@ function Canvas({
       window.removeEventListener('scroll', followScroll, true);
       document.removeEventListener('selectstart', preventNativeDrag, true);
       document.removeEventListener('dragstart', preventNativeDrag, true);
-      window.clearTimeout(pendingGroup.current?.timer);
+      window.clearTimeout(previousClick.current?.timer);
       if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
     };
   }, [storageKey]);
@@ -348,9 +349,9 @@ function Canvas({
         original: { width: rect.width, height: rect.height },
       };
     }
-    if (pendingGroup.current) {
-      window.clearTimeout(pendingGroup.current.timer);
-      if (key !== `group-${pendingGroup.current.id}`) pendingGroup.current = null;
+    if (previousClick.current) {
+      window.clearTimeout(previousClick.current.timer);
+      if (key !== previousClick.current.key) previousClick.current = null;
     }
     suppressClick.current = false;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -436,7 +437,7 @@ function Canvas({
       cancelAnimationFrame(scrollFrame.current);
       scrollFrame.current = null;
     }
-    if (suppress) pendingGroup.current = null;
+    if (suppress) previousClick.current = null;
     suppressClick.current = suppress;
     setPreview(null);
   }
@@ -480,24 +481,33 @@ function Canvas({
       reveal({ x: point.x + offsetX + wireGutter, y: point.y + offsetY }, card);
     }
   }
-  function activateGroup(id: number, keyboard: boolean) {
-    setExposedNode(null);
-    const previous = pendingGroup.current;
+  function activateNode(node: DiagramNode, clickCount: number) {
+    const previous = previousClick.current;
     window.clearTimeout(previous?.timer);
-    pendingGroup.current = null;
-    if (keyboard || !onGroupDetails) {
-      onOpenGroup?.(id);
+    previousClick.current = null;
+    if (
+      previous?.key === node.key &&
+      clickCount > 0 &&
+      (clickCount === 2 || previous.timer !== undefined)
+    ) {
+      onDetails(node);
       return;
     }
-    if (previous?.id === id) {
-      onGroupDetails(id);
+    if (node.kind !== 'group') {
+      if (clickCount > 0) previousClick.current = { key: node.key };
+      onSelect(selectedKey === node.key ? null : node.key);
       return;
     }
-    const timer = window.setTimeout(() => {
-      pendingGroup.current = null;
-      onOpenGroup?.(id);
-    }, 400);
-    pendingGroup.current = { id, timer };
+    setExposedNode(null);
+    if (clickCount === 0) onOpenGroup(node.id);
+    else {
+      // Expanding immediately could move the group before a second click lands.
+      const timer = window.setTimeout(() => {
+        previousClick.current = null;
+        onOpenGroup(node.id);
+      }, 400);
+      previousClick.current = { key: node.key, timer };
+    }
   }
   function closeNodeMenu() {
     menu.current?.querySelector('button')?.focus({ preventScroll: true });
@@ -505,8 +515,8 @@ function Canvas({
   }
   function openMenu(key: string) {
     setUnlink(null);
-    window.clearTimeout(pendingGroup.current?.timer);
-    pendingGroup.current = null;
+    window.clearTimeout(previousClick.current?.timer);
+    previousClick.current = null;
     setChoosingDirection(false);
     setMenuKey(key);
     onSelect(key);
@@ -773,11 +783,7 @@ function Canvas({
                           }
                           return;
                         }
-                        if (!e.detail || !suppressClick.current) {
-                          if (node.kind === 'group' && onOpenGroup)
-                            activateGroup(node.id, e.detail === 0);
-                          else onSelect(selectedKey === key ? null : key);
-                        }
+                        if (!e.detail || !suppressClick.current) activateNode(node, e.detail);
                         suppressClick.current = false;
                       }}
                     >
@@ -850,25 +856,23 @@ function Canvas({
                           aria-label={t('{name}的操作', { name: node.title })}
                         >
                           {node.kind === 'group' && (
-                            <>
-                              <button
-                                onClick={() => {
-                                  closeNodeMenu();
-                                  onOpenGroup?.(node.id);
-                                }}
-                              >
-                                {expanded.has(node.id) ? t('收起任务组') : t('展开任务组')}
-                              </button>
-                              <button
-                                onClick={() => {
-                                  closeNodeMenu();
-                                  onGroupDetails?.(node.id);
-                                }}
-                              >
-                                {t('任务组详情')}
-                              </button>
-                            </>
+                            <button
+                              onClick={() => {
+                                closeNodeMenu();
+                                onOpenGroup(node.id);
+                              }}
+                            >
+                              {expanded.has(node.id) ? t('收起任务组') : t('展开任务组')}
+                            </button>
                           )}
+                          <button
+                            onClick={() => {
+                              closeNodeMenu();
+                              onDetails(node);
+                            }}
+                          >
+                            {node.kind === 'group' ? t('任务组详情') : t('详情')}
+                          </button>
                           <button
                             disabled={busy}
                             aria-expanded={choosingDirection}
@@ -924,16 +928,16 @@ function Canvas({
                         </div>
                       )}
                     </div>
-                    {node.kind === 'group' && onGroupDetails && card.detail === 'full' && (
+                    {!link && !unlink && card.detail === 'full' && (
                       <button
                         type="button"
                         className="workflow-detail-button"
                         aria-label={t('查看{name}详情', { name: node.title })}
                         style={{ left: p.x + cardWidth - 48, top: p.y + cardHeight - 25 }}
                         onClick={() => {
-                          window.clearTimeout(pendingGroup.current?.timer);
-                          pendingGroup.current = null;
-                          onGroupDetails(node.id);
+                          window.clearTimeout(previousClick.current?.timer);
+                          previousClick.current = null;
+                          onDetails(node);
                         }}
                       >
                         {t('详情')}

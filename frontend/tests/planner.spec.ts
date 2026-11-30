@@ -78,9 +78,12 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   await dialog.getByRole('button', { name: '保存行动', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await page.getByLabel('年份').selectOption('2026');
-  await expect(page.getByRole('button', { name: '查看 2026-11', exact: true })).toContainText(
-    '模拟考试',
-  );
+  await expect(
+    page
+      .locator('.month-tile')
+      .filter({ has: page.getByRole('button', { name: '查看 2026-11', exact: true }) })
+      .getByRole('button', { name: '模拟考试', exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: '查看 2026-10', exact: true }).click();
   const group = page.getByTestId('group-1');
   await group.getByRole('button', { name: '挑战题', exact: true }).click();
@@ -172,7 +175,7 @@ test('mobile layout and error recovery', async ({ page }) => {
   await expect(page.locator('.goal-card').filter({ hasText: '失败后可重试' })).toHaveCount(1);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: '../build/mvp-mobile.png', fullPage: true });
-  for (const name of ['目标与准备', '图示', '年度时间轴']) {
+  for (const name of ['目标', '图示', '年度时间轴']) {
     const entry = page.getByRole('button', { name, exact: true });
     await entry.click();
     await expect(entry).toHaveAttribute('aria-current', 'page');
@@ -263,8 +266,8 @@ test('goal filters and workflow reflect saved action links and preparation condi
   await dialog.getByRole('button', { name: '保存等待条件' }).click();
   await expect(dialog).not.toBeVisible();
   const goTo = (name: string) => page.getByRole('button', { name, exact: true });
-  await goTo('目标与准备').click();
-  await expect(goTo('目标与准备')).toHaveAttribute('aria-current', 'page');
+  await goTo('目标').click();
+  await expect(goTo('目标')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByLabel('时间轴视图')).toHaveCount(0);
   const prepCard = page.getByTestId(`goal-${prep}`);
   const targetCard = page.getByTestId(`goal-${target}`);

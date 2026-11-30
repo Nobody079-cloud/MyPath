@@ -1,5 +1,5 @@
 import { useLanguage, LanguageProvider } from './Language';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { command, loadState } from './api';
@@ -13,10 +13,11 @@ import { GoalsView } from './GoalsView';
 import { Workflow } from './Workflow';
 import { NewItem, labels } from './NewItem';
 import { ActionRow, localDate } from './ActionRow';
+import { ObjectDetail, conditionStatuses as statuses, type DetailSelection } from './ObjectDetail';
 const sections = [
   { id: 'timeline', title: '年度时间轴', icon: '▦' },
-  { id: 'goals', title: '目标与准备', icon: '◎' },
-  { id: 'groups', title: '任务组', icon: '▤' },
+  { id: 'goals', title: '目标栏目', icon: '◎' },
+  { id: 'groups', title: '对象管理', icon: '▤' },
   { id: 'workflow', title: '图示', icon: '⑂' },
 ] as const;
 function readRoute() {
@@ -30,7 +31,6 @@ function readRoute() {
   const section = sections.find(({ id }) => window.location.hash === `#${id}`)?.id ?? 'timeline';
   return { section, groupId: null, details: false };
 }
-const statuses = { waiting: '等待结果', met: '条件已满足', unmet: '条件未满足' } as const;
 const empty: State = {
   goals: [],
   groups: [],
@@ -204,10 +204,16 @@ function App() {
   const [view, setView] = useState<'year' | 'month'>('year');
   const [month, setMonth] = useState(thisMonth);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [detail, setDetail] = useState<DetailSelection | null>(null);
+  function openDetail(kind: Kind, id: number) {
+    if (kind === 'group') window.location.hash = `groups/${id}/details`;
+    else setDetail({ kind, id });
+  }
   const year = Number(month.slice(0, 4));
   useEffect(() => {
     const sync = () => {
       setRoute(readRoute());
+      setDetail(null);
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', sync);
@@ -427,7 +433,9 @@ function App() {
                 {direct.map((a) =>
                   mode === 'year' ? (
                     <p key={a.id}>
-                      <span>{a.title}</span>
+                      <button className="object-title" onClick={() => openDetail('action', a.id)}>
+                        {a.title}
+                      </button>
                       {a.scheduledMonth !== period && (
                         <time className="timeline-date" dateTime={a.scheduledMonth}>
                           {monthText(locale, a.scheduledMonth)}
@@ -463,6 +471,7 @@ function App() {
       <ActionRow
         key={action.id}
         action={action}
+        onOpen={() => openDetail('action', action.id)}
         focus={focus}
         goals={Array.from(actionGoals.get(action.id) ?? [], goalName)}
         todayEntries={todayEntries.get(action.id) ?? []}
@@ -476,9 +485,9 @@ function App() {
       />
     );
   }
-  function ConditionCard({ condition: c }: { condition: Condition }) {
+  function renderCondition(c: Condition) {
     return (
-      <article className="condition-card" data-testid={`condition-${c.id}`}>
+      <article className="condition-card" key={c.id} data-testid={`condition-${c.id}`}>
         <div className="card-top">
           <span className={`status ${c.status}`}>{t(statuses[c.status])}</span>
           <button
@@ -490,7 +499,15 @@ function App() {
             {t('编辑')}
           </button>
         </div>
-        <h4>{c.title}</h4>
+        <h4>
+          <button
+            className="card-detail-title"
+            title={t('查看{name}详情', { name: c.title })}
+            onClick={() => openDetail('condition', c.id)}
+          >
+            {c.title}
+          </button>
+        </h4>
         <p>
           {t('用于')} {goalName(c.goalId)} · {monthText(locale, c.month)}
         </p>
@@ -518,7 +535,15 @@ function App() {
             {t('编辑')}
           </button>
         </div>
-        <h3>{g.title}</h3>
+        <h3>
+          <button
+            className="card-detail-title"
+            title={t('查看{name}详情', { name: g.title })}
+            onClick={() => openDetail('goal', g.id)}
+          >
+            {g.title}
+          </button>
+        </h3>
         {g.purpose && <p>{g.purpose}</p>}
         {g.expectedMinutes > 0 && (
           <p className="time-estimate">
@@ -528,14 +553,20 @@ function App() {
         <Meter progress={g} />
         <details className="goal-links">
           <summary>
-            {t('关联行动与等待条件')} <span>↗</span>
+            {t('关联行动与等待条件')} <span aria-hidden="true">↙</span>
           </summary>
           <ul>
             {state.groups
               .filter((group) => group.goalIds.includes(g.id))
               .map((group) => (
                 <li key={`group-${group.id}`}>
-                  <a href={`#groups/${group.id}/details`}>{group.title}</a>
+                  <a
+                    className="related-object-title"
+                    href={`#groups/${group.id}/details`}
+                    title={t('查看{name}详情', { name: group.title })}
+                  >
+                    {group.title}
+                  </a>
                   <small>
                     {t('设定占比')} {group.weightPercent}%
                   </small>
@@ -545,16 +576,19 @@ function App() {
               .filter((a) => actionGoals.get(a.id)?.has(g.id))
               .map((a) => (
                 <li key={a.id}>
-                  {a.done ? '✓' : '○'} {a.title}
+                  <span aria-hidden="true">{a.done ? '✓' : '○'}</span>{' '}
+                  <button
+                    className="related-object-title"
+                    title={t('查看{name}详情', { name: a.title })}
+                    onClick={() => openDetail('action', a.id)}
+                  >
+                    {a.title}
+                  </button>
                   <small>{monthText(locale, a.scheduledMonth)}</small>
                 </li>
               ))}
           </ul>
-          {state.conditions
-            .filter((c) => c.goalId === g.id)
-            .map((c) => (
-              <ConditionCard key={c.id} condition={c} />
-            ))}
+          {state.conditions.filter((c) => c.goalId === g.id).map(renderCondition)}
           <button
             className="text-button"
             disabled={busy}
@@ -798,28 +832,45 @@ function App() {
                                 </strong>
                                 {m === thisMonth && <span>{t('本月')}</span>}
                               </div>
+                              {!count && <span className="muted">{t('无')}</span>}
+                            </button>
+                            {count > 0 && (
                               <div className="month-events">
                                 {separateActions.slice(0, 2).map((a) => (
                                   <p key={`action-${a.id}`}>
-                                    <span className="event-dot task" />
-                                    {a.title}
+                                    <button
+                                      className="object-title"
+                                      onClick={() => openDetail('action', a.id)}
+                                    >
+                                      <span className="event-dot task" />
+                                      {a.title}
+                                    </button>
                                   </p>
                                 ))}
                                 {items.goals.slice(0, 2).map((g) => (
                                   <p key={g.id}>
-                                    <span className="event-dot goal" />
-                                    {g.title}
+                                    <button
+                                      className="object-title"
+                                      onClick={() => openDetail('goal', g.id)}
+                                    >
+                                      <span className="event-dot goal" />
+                                      {g.title}
+                                    </button>
                                   </p>
                                 ))}
                                 {items.conditions.slice(0, 1).map((c) => (
                                   <p key={c.id}>
-                                    <span className="event-dot waiting" />
-                                    {c.title}
+                                    <button
+                                      className="object-title"
+                                      onClick={() => openDetail('condition', c.id)}
+                                    >
+                                      <span className="event-dot waiting" />
+                                      {c.title}
+                                    </button>
                                   </p>
                                 ))}
-                                {!count && <p className="muted">{t('无')}</p>}
                               </div>
-                            </button>
+                            )}
                             {items.groups.length > 0 && (
                               <div className="year-groups">
                                 {renderGroups(items.groups, state.actions, 'year', m)}
@@ -856,7 +907,14 @@ function App() {
                         <div className="scheduled-goal" key={g.id}>
                           <span className="event-dot goal" />
                           <div>
-                            <strong>{g.title}</strong>
+                            <strong>
+                              <button
+                                className="object-title"
+                                onClick={() => openDetail('goal', g.id)}
+                              >
+                                {g.title}
+                              </button>
+                            </strong>
                             {g.purpose && <p>{g.purpose}</p>}
                           </div>
                           <button
@@ -872,9 +930,7 @@ function App() {
                       {selected.actions
                         .filter((a) => !inScheduledGroup(a.groupId, month))
                         .map((a) => renderAction(a))}
-                      {selected.conditions.map((c) => (
-                        <ConditionCard key={c.id} condition={c} />
-                      ))}
+                      {selected.conditions.map(renderCondition)}
                       {!selected.goals.length &&
                         !selected.groups.length &&
                         !selected.actions.length &&
@@ -899,7 +955,7 @@ function App() {
                 <aside className="goals-panel">
                   <div className="section-heading">
                     <div>
-                      <h2>{t('目标与准备')}</h2>
+                      <h2>{t('目标栏目')}</h2>
                     </div>
                     <span className="number-badge">{state.goals.length}</span>
                   </div>
@@ -921,6 +977,7 @@ function App() {
             </>
           ) : section === 'groups' ? (
             <GroupsView
+              onOpen={openDetail}
               onDependency={changeDependency}
               state={state}
               groupId={route.groupId}
@@ -956,11 +1013,26 @@ function App() {
                   {t('图示')} {locale === 'zh-Hans' && <span>Workflow</span>}
                 </h2>
               </div>
-              <Workflow state={state} busy={busy} onDependency={changeDependency} />
+              <Workflow
+                state={state}
+                busy={busy}
+                onDependency={changeDependency}
+                onOpen={openDetail}
+              />
             </section>
           )}
         </div>
       </main>
+      {detail && (
+        <ObjectDetail
+          selection={detail}
+          state={state}
+          actionGoals={actionGoals}
+          busy={busy}
+          onEdit={edit}
+          onClose={() => setDetail(null)}
+        />
+      )}
       {draft && (
         <Editor
           key={`${draft.kind}-${draft.id ?? 'new'}`}
@@ -992,8 +1064,10 @@ function Editor({
   const [requestKey] = useState(() => (initial.id ? undefined : crypto.randomUUID()));
   const [error, setError] = useState('');
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
   }, []);
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setD((current) => ({ ...current, [key]: value }));

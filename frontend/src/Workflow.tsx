@@ -1,7 +1,7 @@
 import { useLanguage } from './Language';
 import { monthText } from './i18n';
 import { useMemo, useState } from 'react';
-import type { State } from './types';
+import type { Kind, State } from './types';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import { buildDiagram, nodeLabels } from './workflowGraph';
 import './workflow.css';
@@ -10,10 +10,11 @@ export interface WorkflowProps {
   state: State;
   groupId?: number | null;
   busy: boolean;
+  onOpen: (kind: Kind, id: number) => void;
   onDependency: (from: string, to: string, operation: 'save' | 'remove') => Promise<boolean>;
 }
 
-export function Workflow({ state, groupId = null, busy, onDependency }: WorkflowProps) {
+export function Workflow({ state, groupId = null, busy, onOpen, onDependency }: WorkflowProps) {
   const { t, locale } = useLanguage();
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   const graph = useMemo(
@@ -69,9 +70,7 @@ export function Workflow({ state, groupId = null, busy, onDependency }: Workflow
             return next;
           })
         }
-        onGroupDetails={(id) => {
-          window.location.hash = `groups/${id}/details`;
-        }}
+        onDetails={(node) => onOpen(node.kind === 'preparation' ? 'goal' : node.kind, node.id)}
       />
       {selected && (
         <section className="workflow-inspector" aria-label={t('选中节点详情')}>

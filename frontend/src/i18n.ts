@@ -6,7 +6,9 @@ export type Translate = (key: Message, values?: Record<string, string | number>)
 function interpolate(copy: string, values?: Record<string, string | number>) {
   return values ? copy.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key])) : copy;
 }
-export const chinese: Translate = (key, values) => interpolate(key, values);
+// The page title is plural in English. Chinese uses the same word as the object type.
+export const chinese: Translate = (key, values) =>
+  interpolate(key === '目标栏目' ? '目标' : key, values);
 const translateEnglish: Translate = (key, values) => interpolate(english[key], values);
 
 export function isMessage(value: unknown): value is Message {

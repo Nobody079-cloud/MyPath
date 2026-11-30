@@ -293,7 +293,7 @@ body:has(.workflow-node.is-dragging) {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.workflow-node.group .workflow-status {
+.workflow-node[data-detail='full'] .workflow-status {
   max-width: calc(100% - 36px);
 }
 .workflow-node .workflow-type {

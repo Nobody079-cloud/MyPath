@@ -93,7 +93,10 @@ for (const [transition, initialRevision, nextRevision] of revisionChanges) {
     });
     await page.goto('/');
     await page.getByRole('button', { name: '新建', exact: true }).click();
-    await page.getByRole('button', { name: '目标', exact: true }).click();
+    await page
+      .getByRole('group', { name: '新建类型' })
+      .getByRole('button', { name: '目标', exact: true })
+      .click();
     const form = page.getByRole('dialog');
     await form.getByLabel('名称', { exact: true }).fill('旧数据库草稿');
     revision = nextRevision;
@@ -213,8 +216,8 @@ test('an English action can be created, edited and reopened in Chinese', async (
   await expect(page.getByRole('checkbox', { name: '阅读 · revised' })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'My plan' });
   for (const [link, heading] of [
-    ['Goals and preparation', 'Goals and preparation'],
-    ['Task group', 'Manage task groups'],
+    ['Goals', 'Goals'],
+    ['Object Management', 'Object Management'],
     ['Workflow', 'Workflow'],
   ]) {
     await nav.getByRole('button', { name: link }).click();
@@ -274,7 +277,10 @@ test('a visible server error follows the preview language and unknown errors hav
 test('only uncertain creation failures offer a safe retry', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '新建', exact: true }).click();
-  await page.getByRole('button', { name: '目标', exact: true }).click();
+  await page
+    .getByRole('group', { name: '新建类型' })
+    .getByRole('button', { name: '目标', exact: true })
+    .click();
   const form = page.getByRole('dialog');
   await form.getByLabel('名称', { exact: true }).fill('校验提示');
   await form.getByLabel('安排月份').fill('2030-12');
@@ -291,7 +297,10 @@ test('only uncertain creation failures offer a safe retry', async ({ page }) => 
 test('retry after a lost create response recovers the original goal', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '新建', exact: true }).click();
-  await page.getByRole('button', { name: '目标', exact: true }).click();
+  await page
+    .getByRole('group', { name: '新建类型' })
+    .getByRole('button', { name: '目标', exact: true })
+    .click();
   const form = page.getByRole('dialog');
   const title = form.getByLabel('名称', { exact: true });
   const save = form.getByRole('button', { name: '保存目标' });
@@ -316,6 +325,6 @@ test('retry after a lost create response recovers the original goal', async ({ p
   await title.fill('丢失回包的目标');
   await save.click();
   await expect(form).toHaveCount(0);
-  await page.getByRole('button', { name: '目标与准备', exact: true }).click();
+  await page.getByRole('button', { name: '目标', exact: true }).click();
   await expect(page.locator('.goal-card').filter({ hasText: '丢失回包的目标' })).toHaveCount(1);
 });

@@ -38,15 +38,17 @@ For a reading goal, create an action called **Independent reading**, schedule it
 
 ## Organize goals and groups
 
-- **Task groups.** Open **Task group** in the sidebar to create groups and subgroups. Set the initial action count to zero for an empty group. A parent group includes actions from all its descendants. You can edit an action’s month, group, and linked goals. Leave its month blank to inherit the group’s schedule.
+- **Object Management.** Open this sidebar page to browse, filter and create goals, task groups, actions and waiting conditions. Select a row to see its details and edit it. Choose **Members** beside a group to manage its actions and subgroups. Set the initial action count to zero for an empty group. A parent group includes actions from all its descendants. You can edit an action’s month, group, and linked goals. Leave its month blank to inherit the group’s schedule.
 - **Goal weights.** When linking a group to a goal, set the share of progress it represents. The default is 100%. A group with a 40% share contributes 20 percentage points when half complete. If the shares exceed 100%, they are scaled proportionally. For example, shares of 60% and 80% become approximately 42.86% and 57.14%. If the shares total less than 100%, directly linked actions outside the weighted groups divide the remainder equally. If there are none, that share stays unallocated.
 - **Counting actions.** An action counts once per goal. When an ancestor group and a subgroup both link to the same goal, the nearest linked group determines the action’s contribution. Older plans keep equal weighting per action until you explicitly link groups to goals.
 - **Waiting conditions.** Expand a goal’s **Linked actions and waiting conditions** section to add a condition, such as the release of an exam result, and link it to a preparation goal. Update the condition’s status and outcome manually.
-- **Completion.** In **Goals and preparation**, filter by year and completion status. A goal with actions is complete when progress reaches 100%, all linked actions are complete, and all waiting conditions are met. A goal with only waiting conditions follows their status. An empty goal displays **No actions set**. The percentage measures preparation through recorded work.
+- **Completion.** In **Goals**, filter by year and completion status. A goal with actions is complete when progress reaches 100%, all linked actions are complete, and all waiting conditions are met. A goal with only waiting conditions follows their status. An empty goal displays **No actions set**. The percentage measures preparation through recorded work.
 
 ## Navigate the timeline and dependency graph
 
 Select a month on the yearly timeline to open the monthly view. The arrows move by year or month according to the view, and the year selector jumps directly to a year. Select **Refresh** to pick up changes made outside the browser.
+
+Click a goal card to read its purpose and progress. Use the lower-left-pointing arrow (↙) to expand its related items. Click or double-click an item name to see its details. On the yearly timeline, click a month to open that month or click a listed object to open its details. In either diagram, double-click a node or use its details menu item.
 
 Groups start collapsed on the yearly timeline and in the graph. Click a group name or card to expand it in place, double-click for details, or right-click to choose either action.
 

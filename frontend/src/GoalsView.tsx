@@ -49,7 +49,7 @@ export function GoalsView({
   return (
     <section className="goals-view" aria-labelledby="goal-list-heading">
       <div className="section-heading">
-        <h2 id="goal-list-heading">{t('目标与准备')}</h2>
+        <h2 id="goal-list-heading">{t('目标栏目')}</h2>
       </div>
       <div className="goal-filters">
         <div className="switch" role="group" aria-label={t('目标状态')}>
