@@ -2,13 +2,11 @@ import { useLanguage } from './Language';
 import { monthText } from './i18n';
 import { useState } from 'react';
 import type { Action, ProgressEntry } from './types';
+import type { LogData } from './api';
 
 type EntryDraft =
   | { kind: 'add'; requestKey: string; date?: string; value: string }
   | { kind: 'edit'; id: number; date: string; value: string };
-
-type LogCommand = Pick<ProgressEntry, 'actionId' | 'date' | 'amount'> &
-  ({ id: number } | { requestKey: string });
 
 export function localDate() {
   const now = new Date();
@@ -38,7 +36,7 @@ export function ActionRow({
   onOpen: () => void;
   onComplete: (done: boolean) => Promise<boolean>;
   onEdit: () => void;
-  onLog: (data: LogCommand) => Promise<boolean>;
+  onLog: (data: LogData) => Promise<boolean>;
 }) {
   const { t, locale } = useLanguage();
   const [draft, setDraft] = useState<EntryDraft | null>(null);

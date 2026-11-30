@@ -2,7 +2,7 @@ import { useLanguage, LanguageProvider } from './Language';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { command, loadState } from './api';
+import { command, loadState, type PlannerCommand } from './api';
 import type { Action, Condition, Draft, Goal, Group, Kind, Progress, State } from './types';
 import './style.css';
 import { actionCount, isMessage, monthText, type Message } from './i18n';
@@ -275,12 +275,12 @@ function App() {
     }
     setDraft(base);
   }
-  async function mutate(op: string, data: object, close = false) {
+  async function mutate(input: PlannerCommand, close = false) {
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await command(op, data);
+      await command(input);
       if (close) setDraft(null);
       setNotice('已保存到本机');
       try {
@@ -300,41 +300,69 @@ function App() {
     }
   }
   function changeDependency(from: string, to: string, operation: 'save' | 'remove') {
-    return mutate('dependency.' + operation, { from, to });
+    return mutate({ op: `dependency.${operation}`, data: { from, to } });
   }
   async function save(d: Draft, requestKey: string | undefined) {
-    const common = {
-      ...(d.id ? { id: d.id } : { requestKey }),
-      title: d.title.trim(),
-      month: d.month || null,
-    };
-    const data =
-      d.kind === 'goal'
-        ? { ...common, purpose: d.purpose, expectedMinutes: d.expectedMinutes }
-        : d.kind === 'group'
-          ? {
-              ...common,
-              parentId: d.parentId,
-              weightPercent: d.weightPercent,
-              goalIds: d.goalIds,
-              ...(!d.id ? { count: d.count } : {}),
-            }
-          : d.kind === 'action'
-            ? {
-                ...common,
-                groupId: d.groupId,
-                goalIds: d.goalIds,
-                targetAmount: d.targetAmount,
-                unit: d.unit.trim(),
-              }
-            : {
-                ...common,
-                goalId: d.goalId,
-                preparationGoalId: d.preparationGoalId,
-                status: d.status,
-                result: d.result,
-              };
-    await mutate(`${d.kind}.save`, data, true);
+    const identity = d.id ? { id: d.id } : { requestKey };
+    const title = d.title.trim();
+    let input: PlannerCommand;
+    switch (d.kind) {
+      case 'goal':
+        input = {
+          op: 'goal.save',
+          data: {
+            ...identity,
+            title,
+            month: d.month,
+            purpose: d.purpose,
+            expectedMinutes: d.expectedMinutes,
+          },
+        };
+        break;
+      case 'group':
+        input = {
+          op: 'group.save',
+          data: {
+            ...(d.id ? { id: d.id } : { requestKey, count: d.count }),
+            title,
+            month: d.month,
+            parentId: d.parentId,
+            weightPercent: d.weightPercent,
+            goalIds: d.goalIds,
+          },
+        };
+        break;
+      case 'action':
+        input = {
+          op: 'action.save',
+          data: {
+            ...identity,
+            title,
+            month: d.month || null,
+            groupId: d.groupId,
+            goalIds: d.goalIds,
+            targetAmount: d.targetAmount,
+            unit: d.unit.trim(),
+          },
+        };
+        break;
+      case 'condition':
+        if (d.goalId === null) throw new Error('条件须关联目标，准备目标 ID 可为空');
+        input = {
+          op: 'condition.save',
+          data: {
+            ...identity,
+            title,
+            month: d.month,
+            goalId: d.goalId,
+            preparationGoalId: d.preparationGoalId,
+            status: d.status,
+            result: d.result,
+          },
+        };
+        break;
+    }
+    await mutate(input, true);
   }
   const goalName = (id: number) => state.goals.find((g) => g.id === id)?.title ?? t('未知目标');
   const { actionGoals } = React.useMemo(() => planningRelations(state), [state]);
@@ -481,11 +509,11 @@ function App() {
         goals={Array.from(actionGoals.get(action.id) ?? [], goalName)}
         todayEntries={todayEntries.get(action.id) ?? []}
         busy={busy}
-        onComplete={(done) => mutate('action.complete', { id: action.id, done })}
+        onComplete={(done) => mutate({ op: 'action.complete', data: { id: action.id, done } })}
         onEdit={() => edit('action', action)}
         onLog={(data) => {
           setToday(localDate());
-          return mutate('action.log', data);
+          return mutate({ op: 'action.log', data });
         }}
       />
     );

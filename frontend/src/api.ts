@@ -1,5 +1,28 @@
-import type { State } from './types';
+import type { Action, Condition, Goal, Group, ProgressEntry, State } from './types';
 import { isMessage } from './i18n';
+
+type Create = { id?: never; requestKey?: string };
+type Edit = { id: number; requestKey?: never };
+type Save = Create | Edit;
+export type LogData = Omit<ProgressEntry, 'id'> & (Edit | { id?: never; requestKey: string });
+export type PlannerCommand =
+  | { op: 'goal.save'; data: Save & Pick<Goal, 'title' | 'month' | 'purpose' | 'expectedMinutes'> }
+  | {
+      op: 'group.save';
+      data: Pick<Group, 'title' | 'month' | 'parentId' | 'weightPercent' | 'goalIds'> &
+        ((Create & { count: number }) | (Edit & { count?: never }));
+    }
+  | {
+      op: 'action.save';
+      data: Save &
+        Pick<Action, 'title' | 'month' | 'groupId' | 'targetAmount' | 'unit'> & {
+          goalIds: number[];
+        };
+    }
+  | { op: 'condition.save'; data: Save & Omit<Condition, 'id'> }
+  | { op: 'action.complete'; data: Pick<Action, 'id' | 'done'> }
+  | { op: 'action.log'; data: LogData }
+  | { op: 'dependency.save' | 'dependency.remove'; data: State['dependencies'][number] };
 // Undefined before the first successful state load. Null means the server has no revision.
 let storageRevision: string | null | undefined;
 
@@ -33,7 +56,9 @@ export async function loadState(): Promise<State> {
   storageRevision = nextRevision;
   return body as State;
 }
-function postCommand(op: string, data: object) {
+function postCommand(
+  command: PlannerCommand | { op: 'storage.choose'; data: Record<string, never> },
+) {
   return request('/api/command', {
     method: 'POST',
     headers: {
@@ -42,11 +67,11 @@ function postCommand(op: string, data: object) {
         ? { 'X-Planner-Storage-Revision': storageRevision }
         : {}),
     },
-    body: JSON.stringify({ op, data }),
+    body: JSON.stringify(command),
   });
 }
-export function command(op: string, data: object): Promise<{ id: number }> {
-  return postCommand(op, data);
+export function command(input: PlannerCommand): Promise<{ id: number }> {
+  return postCommand(input);
 }
 
 export async function loadStorage(): Promise<{ path: string; configurable: boolean }> {
@@ -64,7 +89,7 @@ export async function loadStorage(): Promise<{ path: string; configurable: boole
 }
 
 export async function chooseStorageFolder(): Promise<string | null> {
-  const body: unknown = await postCommand('storage.choose', {});
+  const body: unknown = await postCommand({ op: 'storage.choose', data: {} });
   if (
     !body ||
     typeof body !== 'object' ||
