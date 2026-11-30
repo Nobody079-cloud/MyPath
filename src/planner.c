@@ -211,6 +211,13 @@ static void bind_id(sqlite3_stmt *s, int index, int value) {
     else
         sqlite3_bind_null(s, index);
 }
+static int bind_named_text(sqlite3_stmt *s, const char *name, const char *value) {
+    return sqlite3_bind_text(s, sqlite3_bind_parameter_index(s, name), value, -1,
+                             SQLITE_TRANSIENT) == SQLITE_OK;
+}
+static int bind_named_int(sqlite3_stmt *s, const char *name, int value) {
+    return sqlite3_bind_int(s, sqlite3_bind_parameter_index(s, name), value) == SQLITE_OK;
+}
 static int valid_links(Planner *p, const cJSON *ids) {
     if (!cJSON_IsArray(ids) || cJSON_GetArraySize(ids) > 500)
         return fail(p, 400, "goalIds 必须是最多 500 项的数组");
@@ -506,17 +513,20 @@ static int save(Planner *p, const char *op, const cJSON *o, int *saved_id) {
             return 0;
         if (minutes && !whole(minutes, 0, 10000000))
             return fail(p, 400, "预计分钟数必须为非负整数且不超过 10000000");
-        s = prepare(p,
-                    id ? "UPDATE goals SET title=?,purpose=?,month=?,expected_minutes=? WHERE id=?"
-                       : "INSERT INTO goals(title,purpose,month,expected_minutes) VALUES(?,?,?,?)");
+        s = prepare(p, id ? "UPDATE goals SET title=:title,purpose=:purpose,month=:month,"
+                            "expected_minutes=:expected_minutes WHERE id=:id"
+                          : "INSERT INTO goals(title,purpose,month,expected_minutes) "
+                            "VALUES(:title,:purpose,:month,:expected_minutes)");
         if (!s)
             return 0;
-        bind_string(s, 1, title);
-        bind_string(s, 2, purpose);
-        bind_string(s, 3, month);
-        sqlite3_bind_int(s, 4, minutes ? minutes->valueint : 0);
-        if (id)
-            sqlite3_bind_int(s, 5, id);
+        if (!bind_named_text(s, ":title", title) || !bind_named_text(s, ":purpose", purpose) ||
+            !bind_named_text(s, ":month", month) ||
+            !bind_named_int(s, ":expected_minutes", minutes ? minutes->valueint : 0) ||
+            (id && !bind_named_int(s, ":id", id))) {
+            sql_error(p);
+            sqlite3_finalize(s);
+            return 0;
+        }
     } else if (is_group) {
         const cJSON *count = item(o, "count");
         if ((!id && !whole(count, 0, 500)) || (id && count))

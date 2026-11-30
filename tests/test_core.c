@@ -35,6 +35,19 @@ static const cJSON *row(const cJSON *s, const char *key, int i) {
 static int number(const cJSON *o, const char *key) {
     return cJSON_GetObjectItemCaseSensitive(o, key)->valueint;
 }
+static void check_text(const cJSON *o, const char *key, const char *expected) {
+    const char *actual = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, key));
+    CHECK(actual && !strcmp(actual, expected));
+}
+static void check_goal(const cJSON *goal, int id, const char *title, const char *purpose,
+                       const char *month, int minutes) {
+    CHECK(number(goal, "id") == id);
+    check_text(goal, "title", title);
+    check_text(goal, "purpose", purpose);
+    check_text(goal, "month", month);
+    const cJSON *expected_minutes = cJSON_GetObjectItemCaseSensitive(goal, "expectedMinutes");
+    CHECK(cJSON_IsNumber(expected_minutes) && expected_minutes->valueint == minutes);
+}
 static int count(Planner *p, const char *key) {
     cJSON *s = planner_snapshot(p);
     CHECK(s != NULL);
@@ -64,6 +77,8 @@ int main(void) {
                   1) == 1);
     command(&p, "goal.save", "{\"title\":\"未来选择\",\"month\":\"2027-01\"}", 1);
     cJSON *s = planner_snapshot(&p);
+    check_goal(row(s, "goals", 0), 1, "课程准备", "学习", "2026-10", 60);
+    check_goal(row(s, "goals", 1), 2, "未来选择", "", "2027-01", 0);
     CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(row(s, "goals", 0), "percent")));
     cJSON_Delete(s);
     command(&p, "group.save",
@@ -106,6 +121,23 @@ int main(void) {
             "{\"id\":1,\"title\":\"课程 "
             "O'Brien\",\"purpose\":\"新目的\",\"month\":\"2026-12\",\"expectedMinutes\":90}",
             1);
+    // The title binds first. Limit the next text binding and check that the whole edit rolls back.
+    int old_length_limit = sqlite3_limit(p.db, SQLITE_LIMIT_LENGTH, 64);
+    command(&p, "goal.save",
+            "{\"id\":1,\"title\":\"不应保存\",\"month\":\"2026-12\",\"purpose\":\""
+            "0123456789012345678901234567890123456789012345678901234567890123456789\"}",
+            0);
+    CHECK(p.status == 500);
+    sqlite3_limit(p.db, SQLITE_LIMIT_LENGTH, old_length_limit);
+    CHECK(sqlite3_get_autocommit(p.db));
+    s = planner_snapshot(&p);
+    check_goal(row(s, "goals", 0), 1, "课程 O'Brien", "新目的", "2026-12", 90);
+    check_goal(row(s, "goals", 1), 2, "未来选择", "", "2027-01", 0);
+    cJSON_Delete(s);
+    command(&p, "goal.save", "{\"id\":1,\"title\":\"课程\",\"month\":\"2026-12\"}", 1);
+    s = planner_snapshot(&p);
+    check_goal(row(s, "goals", 0), 1, "课程", "", "2026-12", 0);
+    cJSON_Delete(s);
     command(&p, "group.save", "{\"id\":1,\"title\":\"新组名\",\"month\":\"2026-11\"}", 1);
     command(
         &p, "action.save",
