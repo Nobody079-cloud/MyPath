@@ -66,6 +66,7 @@ test('diagram ruler stays at the top, follows month columns, and keeps years leg
   expect((await box(january)).y).toBeCloseTo(origin.y, 1);
   expect(Math.abs((await box(january)).x - (await box(card)).x)).toBeLessThan(2);
   await view.evaluate((el) => el.scrollBy(-21, -240));
+  await expect.poll(async () => (await box(january)).x).toBeCloseTo(origin.x, 0);
 
   // Leave 36px of January visible at the right edge. Neither caption may slide into December.
   const nextJanuary = diagram.locator('.workflow-node').filter({
@@ -74,8 +75,8 @@ test('diagram ruler stays at the top, follows month columns, and keeps years leg
   const right = await view.evaluate((el) => el.getBoundingClientRect().left + el.clientWidth);
   const dx = (await box(nextJanuary)).x - (right - 36);
   await view.evaluate((el, delta) => el.scrollBy(delta, 0), dx);
+  await expect.poll(async () => (await box(nextJanuary)).x).toBeCloseTo(right - 36, 0);
   const column = (await box(nextJanuary)).x;
-  expect(column).toBeCloseTo(right - 36, 0);
   for (const date of ['2041', '2041-01']) {
     const label = ruler.locator('time[datetime="' + date + '"]');
     await expect(label).toBeVisible();

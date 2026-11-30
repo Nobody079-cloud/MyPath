@@ -18,6 +18,7 @@ async function sendCommand(request: APIRequestContext, op: string, data: object)
 
 async function visibleBox(locator: Locator) {
   await locator.scrollIntoViewIfNeeded();
+  await locator.hover({ trial: true });
   const box = await locator.boundingBox();
   if (!box) throw new Error('Expected a visible canvas control');
   return box;
@@ -26,13 +27,14 @@ async function visibleBox(locator: Locator) {
 // Measure in canvas coordinates so scrolling the view cannot look like moving a card.
 function canvasPosition(locator: Locator) {
   return locator.evaluate((card) => {
-    const scroller = card.closest('.workflow-scroll');
-    if (!scroller) throw new Error('Expected a card inside the scrollable canvas');
+    const map = card.closest<HTMLElement>('.workflow-map');
+    if (!map) throw new Error('Expected a card inside the diagram');
     const bounds = card.getBoundingClientRect();
-    const viewport = scroller.getBoundingClientRect();
+    const origin = map.getBoundingClientRect();
+    const scale = origin.width / map.offsetWidth;
     return {
-      x: bounds.left - viewport.left + scroller.scrollLeft,
-      y: bounds.top - viewport.top + scroller.scrollTop,
+      x: (bounds.left - origin.left) / scale,
+      y: (bounds.top - origin.top) / scale,
     };
   });
 }

@@ -49,7 +49,11 @@ test('keep the grab point under the pointer when a drag reverses across both edg
   const card = diagram.locator('.workflow-node').first();
   await diagram.getByRole('button', { name: '放大' }).click();
   await card.scrollIntoViewIfNeeded();
-  await view.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await view.evaluate(async (el) => {
+    el.scrollIntoView({ block: 'center' });
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
   const viewport = await bounds(view);
   const initialScroll = await page.evaluate(() => window.scrollY);
   const start = await bounds(card);
@@ -107,6 +111,17 @@ test('keep the grab point under the pointer when a drag reverses across both edg
   expect(await grabPointPainted(lowerEdge - 3)).toBe(true);
   const bottom = await moveAndMeasure(lowerEdge + 22);
   const paintedBelow = await grabPointPainted(lowerEdge + 22);
+  const above = Math.round(viewport.y - 24);
+  const neighbor = diagram.locator('.workflow-node').nth(1);
+  for (const target of [above, lowerEdge + 22, above, lowerEdge + 22]) {
+    const direction = target === above ? -1 : 1;
+    const before = await bounds(neighbor);
+    expect(await moveAndMeasure(target)).toBeLessThan(2);
+    await expect
+      .poll(async () => direction * (before.y - (await bounds(neighbor)).y))
+      .toBeGreaterThan(200);
+    expect(await grabPointPainted(target)).toBe(true);
+  }
   const centerY = Math.round(viewport.y + viewport.height / 2);
   const middle = await moveAndMeasure(centerY);
   const innerBefore = await view.evaluate((el) => el.scrollTop);
@@ -119,7 +134,6 @@ test('keep the grab point under the pointer when a drag reverses across both edg
   const outerScroll = await measureGrabError(centerY);
   await page.evaluate((y) => window.scrollTo(0, y), initialScroll);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(initialScroll);
-  const above = Math.round(viewport.y - 24);
   const top = await moveAndMeasure(above);
   const paintedAbove = await grabPointPainted(above);
   const pageScroll = await page.evaluate(() => window.scrollY);
@@ -207,27 +221,27 @@ test('drop and re-grab a node at either edge without jumping, and cancel a touch
   };
   const x = await grabVisibleCard();
   const viewBefore = await bounds(view);
-  await page.mouse.move(x, viewBefore.y + viewBefore.height + 32, { steps: 4 });
+  const below = Math.round(viewBefore.y + viewBefore.height + 32);
+  await page.mouse.move(x, below, { steps: 4 });
   const atBottom = await neighborInView();
   await expect.poll(neighborInView).toBeLessThan(atBottom - 90);
   await page.mouse.up();
   const dropped = await nodeSpacing();
   expect(dropped).toBeGreaterThan(initialHeight);
   const lowerDrop = await bounds(card);
-  expect(
-    Math.abs(lowerDrop.y + lowerDrop.height * 0.65 - (viewBefore.y + viewBefore.height)),
-  ).toBeLessThan(6);
+  expect(Math.abs(lowerDrop.y + lowerDrop.height * 0.65 - below)).toBeLessThan(2);
   await expectStopped();
 
   await grabVisibleCard();
-  await page.mouse.move(x, viewBefore.y - 32, { steps: 6 });
+  const above = Math.round(viewBefore.y - 32);
+  await page.mouse.move(x, above, { steps: 6 });
   const reversing = await neighborInView();
   await expect.poll(neighborInView).toBeGreaterThan(reversing + 90);
   await page.mouse.up();
   const raised = await nodeSpacing();
   expect(raised).toBeLessThan(dropped - 90);
   const upperDrop = await bounds(card);
-  expect(Math.abs(upperDrop.y + upperDrop.height * 0.65 - viewBefore.y)).toBeLessThan(6);
+  expect(Math.abs(upperDrop.y + upperDrop.height * 0.65 - above)).toBeLessThan(2);
   await expectStopped();
   await grabVisibleCard();
   await page.mouse.up();
@@ -236,7 +250,7 @@ test('drop and re-grab a node at either edge without jumping, and cancel a touch
   const next = await bounds(card);
   const viewAfter = await bounds(view);
   const touchStartY = Math.round(next.y + next.height * 0.8);
-  const touchTargetY = Math.round(viewAfter.y - 8);
+  const touchTargetY = Math.round(viewAfter.y - 48);
   const touch = await page.context().newCDPSession(page);
   await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await touch.send('Input.dispatchTouchEvent', {
@@ -381,6 +395,7 @@ test('scroll the native viewport throughout a long drag and release in the middl
         neighbor: point(neighbor),
         scrollTop: box.scrollTop,
         extent: box.scrollHeight,
+        diagramHeight: box.querySelector('.workflow-sheet')!.getBoundingClientRect().height,
       };
     });
   async function grab() {
@@ -411,7 +426,7 @@ test('scroll the native viewport throughout a long drag and release in the middl
       expect.soft(atEdge.extent - start.extent).toBeGreaterThan(300);
     } else {
       // The same card defined the old bottom. Pulling it back up must shrink the sheet before release.
-      expect.soft(start.extent - atEdge.extent).toBeGreaterThan(700);
+      expect.soft(start.diagramHeight - atEdge.diagramHeight).toBeGreaterThan(700);
     }
     await page.mouse.move(x, middle, { steps: 8 });
     await expect
@@ -433,8 +448,159 @@ test('scroll the native viewport throughout a long drag and release in the middl
         .toBeLessThan(2);
       expect.soft(Math.abs(after.scrollTop - before.scrollTop)).toBeLessThan(2);
       expect.soft(Math.abs(after.extent - before.extent)).toBeLessThan(2);
+      expect.soft(Math.abs(after.diagramHeight - before.diagramHeight)).toBeLessThan(2);
     }
   }
   await grab();
   await page.mouse.up();
+});
+
+test('carry a card around all four corners, preserve the drop through reversals and fit a saved negative layout', async ({
+  page,
+  request,
+}) => {
+  const response = await request.post('/api/command', {
+    data: {
+      op: 'group.save',
+      data: { title: '四向画布', month: '2046-02', count: 2, goalIds: [] },
+    },
+  });
+  await expect(response).toBeOK();
+  const { id } = await response.json();
+  await page.goto('/#groups/' + id);
+  const diagram = page.getByRole('region', { name: '组内关系图' });
+  const view = diagram.locator('.workflow-scroll');
+  const nodes = view.locator('.workflow-node');
+  const card = nodes.first();
+  const witness = nodes.nth(1);
+  const tick = diagram.locator('.workflow-ruler-tick');
+  await view.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const viewport = await bounds(view);
+  const center = {
+    x: Math.round(viewport.x + viewport.width / 2),
+    y: Math.round(viewport.y + viewport.height / 2),
+  };
+  const nativeWitness = await bounds(witness);
+  const monthOffset = nativeWitness.x + nativeWitness.width / 2 - (await bounds(tick)).x;
+  const spacing = () =>
+    nodes.evaluateAll(([held, other]) => {
+      const a = held.getBoundingClientRect(),
+        b = other.getBoundingClientRect();
+      return { x: a.left - b.left, y: a.top - b.top };
+    });
+  await page.addStyleTag({
+    content: `.workflow-node:first-of-type::after {
+    content: ''; position: absolute; top: 65%; left: 30%; translate: -50% -50%; width: 6px; height: 6px;
+    background: magenta; pointer-events: none;
+  }`,
+  });
+
+  // End above and left of the original layout after crossing both axes in both directions.
+  for (const [dx, dy, travel] of [
+    [-1, -1, 850],
+    [1, 1, 1150],
+    [-1, 1, 400],
+    [1, -1, 400],
+    [-1, -1, 1450],
+  ]) {
+    const start = await bounds(card);
+    const x = Math.round(start.x + start.width * 0.3),
+      y = Math.round(start.y + start.height * 0.65);
+    const offset = { x: x - start.x, y: y - start.y };
+    const target = {
+      x: Math.round(dx < 0 ? viewport.x - 14 : viewport.x + viewport.width + 14),
+      y: Math.round(dy < 0 ? viewport.y - 14 : viewport.y + viewport.height + 14),
+    };
+    expect(
+      await card.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), { x, y }),
+    ).toBe(true);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y, { steps: 8 });
+    const motion = await nodes.evaluateAll(
+      async ([held, other], { dx, dy, travel, target, offset }) => {
+        const initial = other.getBoundingClientRect();
+        let previous = initial,
+          progress = 0,
+          grabError = 0,
+          largestStep = 0;
+        const deadline = performance.now() + 5000;
+        while (performance.now() < deadline && progress <= travel) {
+          await new Promise(requestAnimationFrame);
+          const r = held.getBoundingClientRect(),
+            w = other.getBoundingClientRect();
+          grabError = Math.max(
+            grabError,
+            Math.hypot(r.x + offset.x - target.x, r.y + offset.y - target.y),
+          );
+          largestStep = Math.max(largestStep, Math.hypot(w.x - previous.x, w.y - previous.y));
+          progress = Math.min(dx * (initial.x - w.x), dy * (initial.y - w.y));
+          previous = w;
+        }
+        return { progress, grabError, largestStep };
+      },
+      { dx, dy, travel, target, offset },
+    );
+    expect(motion.progress).toBeGreaterThan(travel);
+    expect(motion.grabError).toBeLessThan(2);
+    expect(motion.largestStep).toBeLessThan(start.width);
+    expect(await paintedMarkers(page, [{ ...target, width: 1, height: 1 }])).toEqual([true]);
+    await page.mouse.move(center.x, center.y, { steps: 8 });
+    await expect
+      .poll(async () => {
+        const rect = await bounds(card);
+        return Math.hypot(rect.x + offset.x - center.x, rect.y + offset.y - center.y);
+      })
+      .toBeLessThan(2);
+    const neighborBefore = await bounds(witness);
+    await page.mouse.up();
+    const error = await nodes.evaluateAll(
+      async ([held, other], { center, offset, neighborBefore }) => {
+        let worst = 0;
+        for (let frame = 0; frame < 4; frame++) {
+          await new Promise(requestAnimationFrame);
+          const r = held.getBoundingClientRect(),
+            w = other.getBoundingClientRect();
+          worst = Math.max(
+            worst,
+            Math.hypot(r.x + offset.x - center.x, r.y + offset.y - center.y),
+            Math.hypot(w.x - neighborBefore.x, w.y - neighborBefore.y),
+          );
+        }
+        return worst;
+      },
+      { center, offset, neighborBefore },
+    );
+    expect(error).toBeLessThan(2);
+    if (dx === dy) {
+      const p = await spacing();
+      expect(dx * p.x).toBeGreaterThan(100);
+      expect(dy * p.y).toBeGreaterThan(100);
+    }
+  }
+
+  const saved = await spacing();
+  await diagram.getByRole('button', { name: '修改', exact: true }).click();
+  await page.reload();
+  await expect(nodes).toHaveCount(2);
+  await expect
+    .poll(spacing)
+    .toEqual({ x: expect.closeTo(saved.x, 1), y: expect.closeTo(saved.y, 1) });
+  await diagram.getByRole('button', { name: '适合全图' }).click();
+  const fitted = await bounds(view);
+  for (const node of [card, witness]) {
+    const r = await bounds(node);
+    expect(r.x).toBeGreaterThanOrEqual(fitted.x);
+    expect(r.y).toBeGreaterThanOrEqual(fitted.y);
+    expect(r.x + r.width).toBeLessThanOrEqual(fitted.x + fitted.width);
+    expect(r.y + r.height).toBeLessThanOrEqual(fitted.y + fitted.height);
+  }
+  // The month's original column stays aligned with its unmoved node after leftward growth and fitting.
+  const scale = (await spacing()).x / saved.x;
+  const reference = await bounds(witness);
+  await expect
+    .poll(async () =>
+      Math.abs((await bounds(tick)).x + monthOffset * scale - (reference.x + reference.width / 2)),
+    )
+    .toBeLessThan(2);
 });

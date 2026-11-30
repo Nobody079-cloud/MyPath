@@ -1,5 +1,5 @@
 import { monthText } from './i18n';
-import { CanvasSheet, useCanvasViewport } from './canvasViewport';
+import { CanvasScrollport, CanvasSheet, useCanvasViewport } from './canvasViewport';
 import { WorkflowRuler } from './WorkflowRuler';
 import { useLanguage } from './Language';
 import { UnlinkDialog } from './UnlinkDialog';
@@ -30,15 +30,13 @@ type Layout = { baseline: NodePositions; size: Size | null };
 type NodeMove = { kind: 'node'; key: string; point: Point };
 type Resize = { kind: 'size'; size: Size | null };
 type Change = NodeMove | Resize;
-type Projection = { x: number; y: number; clipPath: string };
-type Preview = (NodeMove & { scene: Projection }) | Resize;
 type Gesture = {
   id: number;
   target: HTMLButtonElement;
   start: Point;
   cursor: Point;
   moved: boolean;
-  next: Preview | null;
+  next: Change | null;
 } & ({ kind: 'node'; key: string; grab: Point } | { kind: 'size'; original: Size });
 
 const emptyLayout: Layout = { baseline: {}, size: null };
@@ -50,9 +48,12 @@ const directions: Record<string, Point | undefined> = {
   ArrowDown: { x: 0, y: 1 },
 };
 const edgeKinds = ['group', 'action', 'condition', 'dependency', 'unlink'] as const;
-function visibleVerticalBounds(box: HTMLDivElement) {
-  const { top } = box.getBoundingClientRect();
-  return { top: Math.max(0, top), bottom: Math.min(window.innerHeight, top + box.clientHeight) };
+function edgeSpeed(position: number, start: number, end: number) {
+  const band = Math.min(36, (end - start) / 4);
+  if (band <= 0) return 0;
+  const before = Math.max(0, start + band - position);
+  const after = Math.max(0, position - end + band);
+  return Math.max(-1, Math.min(1, (after - before) / band));
 }
 
 function cardAtZoom(zoom: number) {
@@ -76,7 +77,7 @@ function readPositions(raw: unknown): NodePositions {
   if (raw && typeof raw === 'object') {
     for (const [key, value] of Object.entries(raw)) {
       const p: unknown = value;
-      if (p && typeof p === 'object' && 'x' in p && 'y' in p && nonnegative(p.x) && finite(p.y))
+      if (p && typeof p === 'object' && 'x' in p && 'y' in p && finite(p.x) && finite(p.y))
         nodes[key] = { x: p.x, y: p.y };
     }
   }
@@ -148,8 +149,6 @@ function Canvas({
   const { t, locale } = useLanguage();
   const marker = useId();
   const frame = useRef<HTMLDivElement>(null);
-  const { scroller, sheet, zoom, canZoomIn, canZoomOut, changeZoom, panEvents } =
-    useCanvasViewport();
   const map = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const scrollFrame = useRef<number | null>(null);
@@ -162,7 +161,8 @@ function Canvas({
   const [unlink, setUnlink] = useState<{ key: string; edge: string | null } | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null);
   const pendingGroup = useRef<{ id: number; timer: number } | null>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, setPreview] = useState<Change | null>(null);
+  const [exposedNode, setExposedNode] = useState<string | null>(null);
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [storageFailed, setStorageFailed] = useState(false);
@@ -261,14 +261,11 @@ function Canvas({
   }
 
   const size = preview?.kind === 'size' ? preview.size : layout.size;
-  const card = cardAtZoom(zoom);
-  const offsetX = (cardWidth - card.width) / 2;
-  const offsetY = (cardHeight - card.height) / 2;
-  const cardOrigin = (p: Point) => ({ x: p.x + offsetX, y: p.y + offsetY });
   const positions: WorkflowGraph['positions'] = new Map();
   let width = graph.width;
   let height = graph.height;
-  let topInset = 0;
+  let left = 0;
+  let top = 0;
   const drag = preview?.kind === 'node' ? preview : null;
   for (const [key, auto] of graph.positions) {
     // Keep the scroll range current while dragging so releasing never resizes the viewport.
@@ -277,8 +274,37 @@ function Canvas({
     positions.set(key, { node: auto.node, x: p.x, y: p.y });
     width = Math.max(width, p.x + cardWidth + 70);
     height = Math.max(height, p.y + cardHeight + 70);
-    topInset = Math.max(topInset, -p.y);
+    left = Math.min(left, p.x);
+    top = Math.min(top, p.y);
   }
+  const bounds = { left, top, right: width + wireGutter, bottom: height };
+  const {
+    scroller,
+    sheet,
+    camera,
+    cameraRef,
+    zoom,
+    zoomRef,
+    canZoomIn,
+    canZoomOut,
+    changeZoom,
+    panBy,
+    reveal,
+    panEvents,
+  } = useCanvasViewport(bounds);
+  const card = cardAtZoom(zoom);
+  const offsetX = (cardWidth - card.width) / 2;
+  const offsetY = (cardHeight - card.height) / 2;
+  const cardOrigin = (p: Point) => ({ x: p.x + offsetX, y: p.y + offsetY });
+  const visibleNode = positions.get(drag?.key ?? exposedNode ?? '');
+  const overhang = visibleNode
+    ? {
+        x: visibleNode.x + wireGutter + offsetX,
+        y: visibleNode.y + offsetY,
+        width: card.width,
+        height: card.height,
+      }
+    : null;
   const dirty = Object.keys(draft).length > 0;
   const neighbors = new Set<string>();
   for (const edge of graph.edges) {
@@ -307,13 +333,13 @@ function Canvas({
     if (key !== undefined) {
       e.preventDefault();
       const rect = e.currentTarget.getBoundingClientRect();
-      e.currentTarget.focus({ preventScroll: true });
       gesture.current = {
         ...base,
         kind: 'node',
         key,
         grab: { x: (start.x - rect.left) / rect.width, y: (start.y - rect.top) / rect.height },
       };
+      e.currentTarget.focus({ preventScroll: true });
     } else {
       const rect = frame.current.getBoundingClientRect();
       gesture.current = {
@@ -331,44 +357,26 @@ function Canvas({
   }
 
   function update(g: Gesture) {
-    const world = sheet.current;
     const box = scroller.current;
-    if (!world || !box) return;
+    if (!box) return;
     if (g.kind === 'node') {
-      const rect = world.getBoundingClientRect();
-      const scale = Number(world.style.zoom || 1);
-      const { width, height } = cardAtZoom(scale);
-      // Project every node and wire together, outside WebKit's asynchronously scrolled layer.
-      const originX = rect.left / scale + wireGutter;
-      const originY = rect.top / scale + parseFloat(world.style.paddingTop);
-      const cardTop = g.cursor.y / scale - g.grab.y * height;
-      const x = Math.max(
-        0,
-        g.cursor.x / scale - g.grab.x * width - originX - (cardWidth - width) / 2,
-      );
-      const y = cardTop - originY - (cardHeight - height) / 2;
       const view = box.getBoundingClientRect();
-      const left = view.left / scale - originX;
-      const right = left + box.clientWidth / scale;
-      const top = Math.min(view.top / scale, cardTop) - originY;
-      const bottom = Math.max((view.top + box.clientHeight) / scale, cardTop + height) - originY;
-      const clipPath = `polygon(${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px)`;
-      const previous = g.next;
-      if (
-        previous?.kind === 'node' &&
-        previous.point.x === x &&
-        previous.point.y === y &&
-        previous.scene.x === originX &&
-        previous.scene.y === originY &&
-        previous.scene.clipPath === clipPath
-      )
-        return;
-      g.next = {
-        kind: 'node',
-        key: g.key,
-        point: { x, y },
-        scene: { x: originX, y: originY, clipPath },
-      };
+      const zoom = zoomRef.current;
+      const camera = cameraRef.current;
+      const card = cardAtZoom(zoom);
+      const x =
+        camera.x +
+        (g.cursor.x - view.left) / zoom -
+        wireGutter -
+        g.grab.x * card.width -
+        (cardWidth - card.width) / 2;
+      const y =
+        camera.y +
+        (g.cursor.y - view.top) / zoom -
+        g.grab.y * card.height -
+        (cardHeight - card.height) / 2;
+      if (g.next?.kind === 'node' && g.next.point.x === x && g.next.point.y === y) return;
+      g.next = { kind: 'node', key: g.key, point: { x, y } };
     } else {
       g.next = {
         kind: 'size',
@@ -387,20 +395,24 @@ function Canvas({
       scrollFrame.current = null;
       const box = scroller.current;
       if (gesture.current !== g || !box) return;
-      const view = visibleVerticalBounds(box);
-      const edge = Math.min(36, (view.bottom - view.top) / 4);
-      const above = Math.max(0, view.top + edge - g.cursor.y);
-      const below = Math.max(0, g.cursor.y - (view.bottom - edge));
-      if (edge > 0 && (above || below)) {
-        // Scroll in screen pixels per millisecond, independent of zoom and refresh rate.
-        const speed = Math.min(1, Math.max(above, below) / edge);
-        const distance = Math.max(1, Math.min(32, time - previous) * speed * 0.8);
-        previous = time;
-        box.scrollBy({ top: below ? distance : -distance, behavior: 'instant' });
-        scrollFrame.current = requestAnimationFrame(step);
-      }
-      // Project the real pointer after any canvas or page scroll, before this frame is painted.
-      flushSync(() => update(g));
+      const view = box.getBoundingClientRect();
+      const dx = edgeSpeed(
+        g.cursor.x,
+        Math.max(0, view.left),
+        Math.min(window.innerWidth, view.left + box.clientWidth),
+      );
+      const dy = edgeSpeed(
+        g.cursor.y,
+        Math.max(0, view.top),
+        Math.min(window.innerHeight, view.top + box.clientHeight),
+      );
+      const distance = Math.min(32, Math.max(0, time - previous)) * 0.8;
+      previous = time;
+      if (dx || dy) scrollFrame.current = requestAnimationFrame(step);
+      flushSync(() => {
+        if (dx || dy) panBy(dx * distance, dy * distance);
+        update(g);
+      });
     }
     scrollFrame.current = requestAnimationFrame(step);
   }
@@ -414,8 +426,8 @@ function Canvas({
     g.cursor = { x: e.clientX, y: e.clientY };
     if (!g.moved && Math.hypot(g.cursor.x - g.start.x, g.cursor.y - g.start.y) < 4) return;
     g.moved = true;
+    flushSync(() => update(g));
     if (g.kind === 'node') scheduleNodeFrame(g);
-    else update(g);
   }
   function endGesture(g: Gesture, suppress: boolean) {
     gesture.current = null;
@@ -435,20 +447,18 @@ function Canvas({
       endGesture(g, g.moved || cancelled);
       return;
     }
-    g.cursor = { x: e.clientX, y: e.clientY };
-    flushSync(() => {
-      update(g);
-      if (g.next) save(g.next);
-      endGesture(g, true);
-    });
-    const box = scroller.current;
-    if (g.kind !== 'node' || !box) return;
-    const view = visibleVerticalBounds(box);
-    if (g.cursor.y >= view.top && g.cursor.y <= view.bottom) return;
-    // Leave an outside grab point just inside the edge so the same spot can be grabbed again.
-    const rect = g.target.getBoundingClientRect();
-    const targetY = g.cursor.y < view.top ? view.top + 3 : view.bottom - 3;
-    box.scrollBy({ top: rect.top + g.grab.y * rect.height - targetY, behavior: 'instant' });
+    // Commit exactly what was last drawn. Releasing or recapturing never moves the camera.
+    if (g.next) save(g.next);
+    if (g.kind === 'node' && scroller.current) {
+      const view = scroller.current.getBoundingClientRect();
+      const outside =
+        g.cursor.y < view.top ||
+        g.cursor.y >= view.top + scroller.current.clientHeight ||
+        g.cursor.x < view.left ||
+        g.cursor.x >= view.left + scroller.current.clientWidth;
+      setExposedNode(outside ? g.key : null);
+    }
+    endGesture(g, true);
   }
   function keyMove(e: KeyboardEvent<HTMLButtonElement>, key?: string) {
     const dir = directions[e.key];
@@ -464,16 +474,14 @@ function Canvas({
     } else {
       const p = positions.get(key);
       if (!p) return;
-      save({
-        kind: 'node',
-        key,
-        point: { x: Math.max(0, p.x + dir.x * amount), y: p.y + dir.y * amount },
-      });
-      const target = e.currentTarget;
-      requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+      const point = { x: p.x + dir.x * amount, y: p.y + dir.y * amount };
+      setExposedNode(null);
+      save({ kind: 'node', key, point });
+      reveal({ x: point.x + offsetX + wireGutter, y: point.y + offsetY }, card);
     }
   }
   function activateGroup(id: number, keyboard: boolean) {
+    setExposedNode(null);
     const previous = pendingGroup.current;
     window.clearTimeout(previous?.timer);
     pendingGroup.current = null;
@@ -554,6 +562,20 @@ function Canvas({
         className="workflow-frame"
         ref={frame}
         style={size ?? undefined}
+        onPointerDownCapture={(e) => {
+          if (
+            exposedNode &&
+            !(
+              e.target instanceof Element &&
+              e.target.closest('[data-workflow-node]')?.getAttribute('data-workflow-node') ===
+                exposedNode
+            )
+          )
+            setExposedNode(null);
+        }}
+        onWheelCapture={() => {
+          if (exposedNode) setExposedNode(null);
+        }}
         onPointerMove={move}
         onPointerUp={(e) => finish(e, false)}
         onPointerCancel={(e) => finish(e, true)}
@@ -581,38 +603,26 @@ function Canvas({
           gutter={wireGutter}
           zoom={zoom}
           scroller={scroller}
-          sheet={sheet}
+          camera={camera}
         />
-        <div
-          ref={scroller}
+        <CanvasScrollport
+          scroller={scroller}
+          overhang={!!overhang}
           {...panEvents}
-          className="workflow-scroll"
-          role="region"
           aria-label={t('按月份排列的关系图，可滚动')}
-          tabIndex={0}
         >
           <CanvasSheet
             sheet={sheet}
             scroller={scroller}
-            topInset={topInset}
+            bounds={bounds}
             zoom={zoom}
-            width={width + wireGutter}
-            height={height}
+            camera={camera}
+            overhang={overhang}
           >
             <div
-              className={drag ? 'workflow-map is-dragging' : 'workflow-map'}
+              className="workflow-map"
               ref={map}
-              style={
-                drag
-                  ? {
-                      height,
-                      width,
-                      left: drag.scene.x,
-                      top: drag.scene.y,
-                      clipPath: drag.scene.clipPath,
-                    }
-                  : { height, marginLeft: wireGutter }
-              }
+              style={{ width, height, marginLeft: wireGutter }}
             >
               <svg
                 className="workflow-lines"
@@ -693,7 +703,9 @@ function Canvas({
                         d={path}
                         style={
                           card.detail === 'square'
-                            ? { strokeWidth: Math.min((selectable ? 2 : 1) / zoom, card.width / 6) }
+                            ? {
+                                strokeWidth: Math.min((selectable ? 2 : 1) / zoom, card.width / 6),
+                              }
                             : undefined
                         }
                         markerEnd={'url(#' + marker + (selectable ? 'unlink' : edge.kind) + ')'}
@@ -729,6 +741,11 @@ function Canvas({
                       }}
                       onPointerDown={(e) => {
                         if (!link && !unlink) begin(e, key);
+                      }}
+                      onFocus={(e) => {
+                        if (!gesture.current && e.currentTarget.matches(':focus-visible')) {
+                          reveal({ x: origin.x + wireGutter, y: origin.y }, card);
+                        }
                       }}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -927,7 +944,7 @@ function Canvas({
               })}
             </div>
           </CanvasSheet>
-        </div>
+        </CanvasScrollport>
         <div className="workflow-grip-bar">
           <div className="workflow-zoom" role="group" aria-label={t('画布缩放')}>
             <button

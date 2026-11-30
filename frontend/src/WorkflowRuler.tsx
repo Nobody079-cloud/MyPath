@@ -27,39 +27,29 @@ export function WorkflowRuler({
   gutter,
   zoom,
   scroller,
-  sheet,
+  camera,
 }: {
   headers: WorkflowGraph['headers'];
   yearsOnly: boolean;
   gutter: number;
   zoom: number;
   scroller: RefObject<HTMLDivElement | null>;
-  sheet: RefObject<HTMLDivElement | null>;
+  camera: { x: number; y: number };
 }) {
   const { locale, t } = useLanguage();
-  const [view, setView] = useState({ left: 0, width: 0 });
+  const [width, setWidth] = useState(0);
   useEffect(() => {
     const box = scroller.current;
-    const world = sheet.current;
-    if (!box || !world) return;
-    const measure = () => {
-      const left = world.getBoundingClientRect().left - box.getBoundingClientRect().left;
-      const width = box.clientWidth;
-      setView((old) => (old.left === left && old.width === width ? old : { left, width }));
-    };
+    if (!box) return;
+    const measure = () => setWidth(box.clientWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
-    observer.observe(world);
-    box.addEventListener('scroll', measure, { passive: true });
-    return () => {
-      observer.disconnect();
-      box.removeEventListener('scroll', measure);
-    };
-  }, [zoom, scroller, sheet]);
+    return () => observer.disconnect();
+  }, [scroller]);
   const months: Span[] = [];
   const years: Span[] = [];
-  const project = (x: number) => view.left + (x + gutter) * zoom;
+  const project = (x: number) => (x + gutter - camera.x) * zoom;
   for (const [i, h] of headers.entries()) {
     const x = project(h.x);
     const end = project(headers[i + 1]?.x ?? h.x + h.width);
@@ -69,12 +59,12 @@ export function WorkflowRuler({
     if (last?.date === year) last.end = end;
     else years.push({ date: year, x, end });
   }
-  const yearLabels = visibleLabels(years, view.width, 48);
+  const yearLabels = visibleLabels(years, width, 48);
   // Close month marks remain accurate ticks. Labels thin by available pixels, then give way to years.
-  const monthLabels = yearsOnly ? [] : visibleLabels(months, view.width, 112);
+  const monthLabels = yearsOnly ? [] : visibleLabels(months, width, 112);
   const first = months[0],
     last = months.at(-1);
-  const offscreen = first && first.x >= view.width ? first : last && last.end <= 0 ? last : null;
+  const offscreen = first && first.x >= width ? first : last && last.end <= 0 ? last : null;
   return (
     <div
       className="workflow-ruler"
@@ -100,15 +90,15 @@ export function WorkflowRuler({
         </time>
       ))}
       {months
-        .filter(({ x }) => x >= 0 && x < view.width)
+        .filter(({ x }) => x >= 0 && x < width)
         .map(({ date, x }) => (
           <i className="workflow-ruler-tick" aria-hidden="true" key={date} style={{ left: x }} />
         ))}
-      {view.width > 0 && offscreen && (
+      {width > 0 && offscreen && (
         <time
           className={
             'workflow-ruler-offscreen ' +
-            (offscreen === first && first.x >= view.width ? 'after' : 'before')
+            (offscreen === first && first.x >= width ? 'after' : 'before')
           }
           dateTime={offscreen.date}
         >

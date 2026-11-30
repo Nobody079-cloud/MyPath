@@ -1,8 +1,10 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentPropsWithoutRef,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
@@ -13,99 +15,243 @@ import './canvasViewport.css';
 type Point = { x: number; y: number };
 const maxZoom = 4;
 
-function fitZoom(box: HTMLDivElement, world: HTMLDivElement) {
-  // CanvasSheet supplies logical dimensions; measuring the scaled box can round the fit limit.
+type Bounds = { left: number; top: number; right: number; bottom: number };
+type Size = { width: number; height: number };
+
+function fitZoom(box: HTMLDivElement, bounds: Bounds) {
   return Math.min(
     1,
-    Math.max(1, box.clientWidth - 12) / parseFloat(world.style.width),
-    Math.max(1, box.clientHeight - 12) / parseFloat(world.style.height),
+    Math.max(1, box.clientWidth - 12) / Math.max(1, bounds.right - bounds.left),
+    Math.max(1, box.clientHeight - 12) / Math.max(1, bounds.bottom - bounds.top),
   );
 }
 
-export function CanvasSheet({
-  sheet,
+export function CanvasScrollport({
   scroller,
-  topInset,
-  zoom,
-  width,
-  height,
+  overhang,
   children,
-}: {
-  sheet: RefObject<HTMLDivElement | null>;
+  ...props
+}: ComponentPropsWithoutRef<'div'> & {
   scroller: RefObject<HTMLDivElement | null>;
-  topInset: number;
-  zoom: number;
-  width: number;
-  height: number;
-  children: ReactNode;
+  overhang: boolean;
 }) {
-  const previousInset = useRef(topInset);
-  const insetPixels = Math.ceil(topInset * zoom);
-  // Grow the sheet above logical zero without moving the other nodes under the pointer.
-  useLayoutEffect(() => {
-    const delta = insetPixels - Math.ceil(previousInset.current * zoom);
-    if (delta) scroller.current?.scrollBy(0, delta);
-    previousInset.current = topInset;
-  }, [scroller, topInset, zoom, insetPixels]);
   return (
-    <div className="workflow-world">
-      <div
-        className="workflow-sheet"
-        ref={sheet}
-        style={{ width, height: height + topInset, paddingTop: insetPixels / zoom }}
-      >
+    <div className="workflow-stage" data-overhang={overhang ? '' : undefined}>
+      <div ref={scroller} className="workflow-scroll" role="region" tabIndex={0} {...props}>
         {children}
       </div>
     </div>
   );
 }
 
-export function useCanvasViewport() {
+export function CanvasSheet({
+  sheet,
+  scroller,
+  bounds,
+  zoom,
+  camera,
+  overhang,
+  children,
+}: {
+  sheet: RefObject<HTMLDivElement | null>;
+  scroller: RefObject<HTMLDivElement | null>;
+  bounds: Bounds;
+  zoom: number;
+  camera: Point;
+  overhang: (Point & Size) | null;
+  children: ReactNode;
+}) {
+  const box = scroller.current;
+  const left = overhang ? Math.min(0, (overhang.x - camera.x) * zoom) : 0;
+  const top = overhang ? Math.min(0, (overhang.y - camera.y) * zoom) : 0;
+  const right =
+    overhang && box
+      ? Math.min(0, box.clientWidth - (overhang.x + overhang.width - camera.x) * zoom)
+      : 0;
+  const bottom =
+    overhang && box
+      ? Math.min(0, box.clientHeight - (overhang.y + overhang.height - camera.y) * zoom)
+      : 0;
+  return (
+    <div className="workflow-scroll-spacer">
+      <div
+        className="workflow-viewport-layer"
+        data-outside={left < 0 || top < 0 || right < 0 || bottom < 0 ? '' : undefined}
+        style={{
+          clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px)`,
+        }}
+      >
+        <div
+          className="workflow-scene"
+          style={{
+            transform: `translate(${-camera.x * zoom}px, ${-camera.y * zoom}px) scale(${zoom})`,
+          }}
+        >
+          <div
+            ref={sheet}
+            className="workflow-sheet"
+            style={{
+              left: bounds.left,
+              top: bounds.top,
+              width: bounds.right - bounds.left,
+              height: bounds.bottom - bounds.top,
+            }}
+          />
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function useCanvasViewport(bounds: Bounds) {
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
+  const [camera, setCamera] = useState<Point>({ x: 0, y: 0 });
+  const cameraRef = useRef(camera);
   const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(zoom);
+  const lastNativeScroll = useRef<Point>({ x: 0, y: 0 });
+  const lastScrollTarget = useRef<Point>({ x: 0, y: 0 });
   const [minZoom, setMinZoom] = useState(0.1);
-  const pan = useRef<{ id: number; start: Point; scroll: Point; moved: boolean } | null>(null);
+  const graphBounds = useRef(bounds);
+  const scrollRange = useRef<Bounds>({ left: 0, top: 0, right: 0, bottom: 0 });
+  const pan = useRef<{ id: number; start: Point; camera: Point; moved: boolean } | null>(null);
   const dragged = useRef(false);
+
+  const moveCamera = useCallback((point: Point, fromNativeScroll = false) => {
+    const box = scroller.current;
+    if (!box) return;
+    const scale = zoomRef.current;
+    const diagram = graphBounds.current;
+    const range = scrollRange.current;
+    // Grow the scrollbar proxy in chunks. Changing its origin preserves the camera position.
+    const padX = Math.max(1024, box.clientWidth);
+    const padY = Math.max(1024, box.clientHeight);
+    const x = point.x * scale,
+      y = point.y * scale;
+    const oldLeft = range.left,
+      oldTop = range.top;
+    const oldWidth = range.right - range.left,
+      oldHeight = range.bottom - range.top;
+    const left = Math.min(x, diagram.left * scale),
+      top = Math.min(y, diagram.top * scale);
+    const right = Math.max(x + box.clientWidth, diagram.right * scale);
+    const bottom = Math.max(y + box.clientHeight, diagram.bottom * scale);
+    if (left < range.left + padX / 2) range.left = Math.floor(left - padX);
+    if (top < range.top + padY / 2) range.top = Math.floor(top - padY);
+    if (right > range.right - padX / 2) range.right = Math.ceil(right + padX);
+    if (bottom > range.bottom - padY / 2) range.bottom = Math.ceil(bottom + padY);
+    const width = range.right - range.left,
+      height = range.bottom - range.top;
+    if (width !== oldWidth) box.style.setProperty('--workflow-scroll-width', width + 'px');
+    if (height !== oldHeight) box.style.setProperty('--workflow-scroll-height', height + 'px');
+    const scrollX = x - range.left,
+      scrollY = y - range.top;
+    // Leave a native scroll alone unless extending the negative side rebased the scrollbar.
+    if (
+      (!fromNativeScroll || range.left !== oldLeft) &&
+      (scrollX !== lastScrollTarget.current.x || box.scrollLeft !== lastNativeScroll.current.x) &&
+      box.scrollLeft !== scrollX
+    )
+      box.scrollLeft = scrollX;
+    if (
+      (!fromNativeScroll || range.top !== oldTop) &&
+      (scrollY !== lastScrollTarget.current.y || box.scrollTop !== lastNativeScroll.current.y) &&
+      box.scrollTop !== scrollY
+    )
+      box.scrollTop = scrollY;
+    lastScrollTarget.current = { x: scrollX, y: scrollY };
+    lastNativeScroll.current = { x: box.scrollLeft, y: box.scrollTop };
+    // Scrollbars can round to device pixels. Keep fractional camera motion for the next frame.
+    if (point.x !== cameraRef.current.x || point.y !== cameraRef.current.y) {
+      cameraRef.current = point;
+      setCamera(point);
+    }
+  }, []);
+
+  function readCamera() {
+    const box = scroller.current;
+    const current = cameraRef.current;
+    if (!box) return current;
+    return {
+      x: current.x + (box.scrollLeft - lastNativeScroll.current.x) / zoomRef.current,
+      y: current.y + (box.scrollTop - lastNativeScroll.current.y) / zoomRef.current,
+    };
+  }
+
+  function panBy(dx: number, dy: number) {
+    const current = readCamera();
+    moveCamera({ x: current.x + dx / zoomRef.current, y: current.y + dy / zoomRef.current });
+  }
+
+  function reveal(point: Point, size: Size) {
+    const box = scroller.current;
+    if (!box) return;
+    const camera = readCamera();
+    const dx = (point.x - camera.x) * zoomRef.current;
+    const dy = (point.y - camera.y) * zoomRef.current;
+    panBy(
+      dx < 0 ? dx : Math.max(0, dx + size.width * zoomRef.current - box.clientWidth),
+      dy < 0 ? dy : Math.max(0, dy + size.height * zoomRef.current - box.clientHeight),
+    );
+  }
+
+  useLayoutEffect(() => {
+    graphBounds.current = bounds;
+    const box = scroller.current;
+    if (!box) return;
+    moveCamera(readCamera(), true);
+    setMinZoom(Math.min(0.1, fitZoom(box, bounds)));
+  }, [bounds.left, bounds.top, bounds.right, bounds.bottom, moveCamera]);
 
   useLayoutEffect(() => {
     const box = scroller.current;
-    const world = sheet.current;
-    if (!box || !world) return;
-    // Show the diagram origin, leaving room around small diagrams for panning.
-    const origin = world.getBoundingClientRect();
-    const viewport = box.getBoundingClientRect();
-    box.scrollBy(origin.left - viewport.left, origin.top - viewport.top);
-    const measureMinimum = () => setMinZoom(Math.min(0.1, fitZoom(box, world)));
-    measureMinimum();
-    const observer = new ResizeObserver(measureMinimum);
+    if (!box) return;
+    const measure = () => {
+      box.style.setProperty('--workflow-view-width', box.clientWidth + 'px');
+      box.style.setProperty('--workflow-view-height', box.clientHeight + 'px');
+      moveCamera(readCamera(), true);
+      setMinZoom(Math.min(0.1, fitZoom(box, graphBounds.current)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(box);
-    observer.observe(world, { box: 'border-box' });
-    return () => observer.disconnect();
-  }, []);
+    const scroll = () => {
+      if (
+        box.scrollLeft !== lastNativeScroll.current.x ||
+        box.scrollTop !== lastNativeScroll.current.y
+      )
+        moveCamera(readCamera(), true);
+    };
+    box.addEventListener('scroll', scroll);
+    return () => {
+      observer.disconnect();
+      box.removeEventListener('scroll', scroll);
+    };
+  }, [moveCamera]);
 
   function changeZoom(factor: number | 'fit', anchor?: Point) {
     const box = scroller.current;
-    const world = sheet.current;
-    if (!box || !world) return;
-    const current = Number(world.style.zoom || 1);
-    const rect = world.getBoundingClientRect();
-    const view = box.getBoundingClientRect();
-    const center = { x: view.left + box.clientWidth / 2, y: view.top + box.clientHeight / 2 };
-    const fit = fitZoom(box, world);
-    // Resizing can raise the minimum above the current view. Zooming out must not enlarge it.
+    if (!box) return;
+    const current = zoomRef.current;
+    const bounds = graphBounds.current;
+    const fit = fitZoom(box, bounds);
     const lower = Math.min(0.1, fit, current);
     const next = factor === 'fit' ? fit : Math.max(lower, Math.min(maxZoom, current * factor));
-    const target = anchor ?? center;
-    const point =
+    const view = box.getBoundingClientRect();
+    const target =
+      anchor && factor !== 'fit'
+        ? { x: anchor.x - view.left, y: anchor.y - view.top }
+        : { x: box.clientWidth / 2, y: box.clientHeight / 2 };
+    const old = readCamera();
+    const focus =
       factor === 'fit'
-        ? { x: rect.width / (2 * current), y: rect.height / (2 * current) }
-        : { x: (target.x - rect.left) / current, y: (target.y - rect.top) / current };
-    // Apply size and scroll together; trackpad events can precede the next React paint.
-    world.style.zoom = String(next);
-    const scaled = world.getBoundingClientRect();
-    box.scrollBy(scaled.left + point.x * next - target.x, scaled.top + point.y * next - target.y);
+        ? { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 }
+        : { x: old.x + target.x / current, y: old.y + target.y / current };
+    zoomRef.current = next;
     setZoom(next);
+    moveCamera({ x: focus.x - target.x / next, y: focus.y - target.y / next });
   }
 
   useEffect(() => {
@@ -113,10 +259,19 @@ export function useCanvasViewport() {
     if (!box) return;
     let gestureScale: number | null = null;
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return;
+      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? box.clientHeight : 1;
+      if (!event.ctrlKey && !event.metaKey) {
+        if (event.target instanceof Element && event.target.closest('.workflow-viewport-layer')) {
+          event.preventDefault();
+          panBy(
+            (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * units,
+            (event.shiftKey && !event.deltaX ? 0 : event.deltaY) * units,
+          );
+        }
+        return;
+      }
       event.preventDefault();
       if (gestureScale !== null) return;
-      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? box.clientHeight : 1;
       // Chromium delivers macOS trackpad pinch as Ctrl+wheel with pixel deltas.
       const delta = event.deltaY * units * 0.01;
       changeZoom(Math.exp(-Math.min(1, Math.max(-1, delta))), {
@@ -180,7 +335,7 @@ export function useCanvasViewport() {
     pan.current = {
       id: e.pointerId,
       start: { x: e.clientX, y: e.clientY },
-      scroll: { x: box.scrollLeft, y: box.scrollTop },
+      camera: readCamera(),
       moved: false,
     };
     box.setPointerCapture(e.pointerId);
@@ -193,7 +348,10 @@ export function useCanvasViewport() {
     if (!action.moved && Math.hypot(dx, dy) < 3) return;
     action.moved = true;
     e.currentTarget.dataset.panning = 'true';
-    e.currentTarget.scrollTo(action.scroll.x - dx, action.scroll.y - dy);
+    moveCamera({
+      x: action.camera.x - dx / zoomRef.current,
+      y: action.camera.y - dy / zoomRef.current,
+    });
   }
   function endPan(e: PointerEvent<HTMLDivElement>) {
     if (pan.current?.id !== e.pointerId) return;
@@ -202,7 +360,12 @@ export function useCanvasViewport() {
     delete e.currentTarget.dataset.panning;
   }
   return {
+    camera,
+    cameraRef,
     zoom,
+    zoomRef,
+    panBy,
+    reveal,
     canZoomIn: zoom < maxZoom,
     canZoomOut: zoom > minZoom,
     scroller,

@@ -83,11 +83,10 @@ test('fit, pan and zoom a group diagram without editing positions; drag at the c
   expect(Math.abs(atEdge.x - panned.x - (end.x - start.x))).toBeLessThan(2);
   expect(Math.abs(atEdge.y - panned.y - 15)).toBeLessThan(2);
   const scrollAtEdge = await view.evaluate((el) => el.scrollLeft);
-  // Hold at the boundary over multiple animation frames to catch continuous edge scrolling.
   await page.evaluate(async () => {
     for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame);
   });
-  expect(await view.evaluate((el) => el.scrollLeft)).toBe(scrollAtEdge);
+  expect(await view.evaluate((el) => el.scrollLeft)).toBeGreaterThan(scrollAtEdge);
   await page.mouse.up();
   const restore = diagram.getByRole('button', { name: '恢复', exact: true });
   await expect(restore).toBeEnabled();
@@ -104,8 +103,12 @@ test('fit, pan and zoom a group diagram without editing positions; drag at the c
   expect(Math.abs((await bounds(card)).y - first.y + 70)).toBeLessThan(2);
   expect(Math.abs((await bounds(neighbor)).y - neighborBefore.y)).toBeLessThan(2);
   await page.mouse.up();
-  await expect(card).toHaveCSS('left', '0px');
+  const left = () => card.evaluate((el) => parseFloat(getComputedStyle(el).left));
+  const droppedX = await left();
+  expect(droppedX).toBeLessThan(0);
   expect(Math.abs((await bounds(card)).y - first.y + 70)).toBeLessThan(2);
+  await card.press('ArrowLeft');
+  expect(await left()).toBeCloseTo(droppedX - 12, 1);
 });
 
 test('preserve fractional positions after saving a 125% drag and disable zoom at its bounds', async ({
@@ -136,11 +139,18 @@ test('preserve fractional positions after saving a 125% drag and disable zoom at
   await zoomIn.click();
   await card.scrollIntoViewIfNeeded();
   const view = diagram.locator('.workflow-scroll');
-  await view.evaluate((el) => el.scrollBy(0, -80));
+  await view.evaluate(async (el) => {
+    el.scrollBy(0, -80);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
   const initial = await position(),
     rect = await bounds(card);
   const x = Math.round(rect.x + rect.width / 2),
     y = Math.round(rect.y + rect.height / 2);
+  expect(
+    await card.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), { x, y }),
+  ).toBe(true);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 31, y - 57, { steps: 4 });

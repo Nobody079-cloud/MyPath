@@ -88,10 +88,12 @@
 .workflow-map {
   position: relative;
 }
-.workflow-map.is-dragging {
-  position: fixed;
+.workflow-frame:has(.workflow-stage[data-overhang]),
+.workflow:has(.workflow-stage[data-overhang]) {
+  overflow: visible;
+}
+.workflow-stage[data-overhang] {
   z-index: 11;
-  pointer-events: none;
 }
 .workflow-lines {
   overflow: visible;

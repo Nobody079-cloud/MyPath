@@ -8,13 +8,49 @@
 .workflow-scroll[data-panning='true'] {
   cursor: grabbing;
 }
-.workflow-world {
-  box-sizing: content-box;
-  width: max-content;
-  padding: max(1024px, 100vmax);
-}
-.workflow-world .workflow-sheet {
+.workflow-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   min-width: 0;
+}
+.workflow-stage > .workflow-scroll {
+  position: static;
+  width: 100%;
+  height: 100%;
+}
+.workflow-scroll-spacer {
+  width: var(--workflow-scroll-width, 100%);
+  height: var(--workflow-scroll-height, 100%);
+  pointer-events: none;
+}
+.workflow-viewport-layer {
+  position: sticky;
+  top: 0;
+  left: 0;
+  width: var(--workflow-view-width);
+  height: var(--workflow-view-height);
+  pointer-events: none;
+}
+.workflow-viewport-layer[data-outside] {
+  position: absolute;
+}
+.workflow-scene {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+.workflow-scene .workflow-sheet {
+  position: absolute;
+  min-width: 0;
+  pointer-events: none;
+}
+.workflow-scene .workflow-map {
+  pointer-events: none;
+}
+.workflow-scene button,
+.workflow-scene .workflow-node-menu {
+  pointer-events: auto;
 }
 .workflow-ruler {
   position: relative;
