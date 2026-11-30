@@ -3,6 +3,7 @@ import { CanvasSheet, useCanvasViewport } from './canvasViewport';
 import { WorkflowRuler } from './WorkflowRuler';
 import { useLanguage } from './Language';
 import { UnlinkDialog } from './UnlinkDialog';
+import { flushSync } from 'react-dom';
 import './unlink.css';
 import {
   Fragment,
@@ -29,6 +30,7 @@ type Layout = { baseline: NodePositions; size: Size | null };
 type Change = { kind: 'node'; key: string; point: Point } | { kind: 'size'; size: Size | null };
 type Gesture = {
   id: number;
+  target: HTMLButtonElement;
   start: Point;
   cursor: Point;
   moved: boolean;
@@ -172,9 +174,29 @@ function Canvas({
     const sync = (e: StorageEvent) => {
       if (e.key === storageKey || e.key === null) setLayout(initialLayout(storageKey));
     };
+    const preventNativeDrag = (e: Event) => {
+      if (gesture.current?.kind === 'node') e.preventDefault();
+    };
+    const followScroll = () => {
+      const g = gesture.current;
+      if (g?.kind !== 'node' || !g.moved) return;
+      flushSync(() => update(g));
+      scheduleNodeFrame(g);
+    };
+    const cancelOnBlur = () => {
+      if (gesture.current) endGesture(gesture.current, true);
+    };
     window.addEventListener('storage', sync);
+    window.addEventListener('blur', cancelOnBlur);
+    window.addEventListener('scroll', followScroll, true);
+    document.addEventListener('selectstart', preventNativeDrag, true);
+    document.addEventListener('dragstart', preventNativeDrag, true);
     return () => {
       window.removeEventListener('storage', sync);
+      window.removeEventListener('blur', cancelOnBlur);
+      window.removeEventListener('scroll', followScroll, true);
+      document.removeEventListener('selectstart', preventNativeDrag, true);
+      document.removeEventListener('dragstart', preventNativeDrag, true);
       window.clearTimeout(pendingGroup.current?.timer);
       if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
     };
@@ -270,10 +292,19 @@ function Canvas({
   function begin(e: PointerEvent<HTMLButtonElement>, key?: string) {
     if (e.button !== 0 || !e.isPrimary || gesture.current || !map.current || !frame.current) return;
     const start = { x: e.clientX, y: e.clientY };
-    const base = { id: e.pointerId, start, cursor: start, moved: false, next: null };
+    const base = {
+      id: e.pointerId,
+      target: e.currentTarget,
+      start,
+      cursor: start,
+      moved: false,
+      next: null,
+    };
     if (key !== undefined) {
       const p = positions.get(key);
       if (!p) return;
+      e.preventDefault();
+      e.currentTarget.focus({ preventScroll: true });
       const rect = map.current.getBoundingClientRect();
       gesture.current = {
         ...base,
@@ -301,17 +332,11 @@ function Canvas({
     if (!map.current || !scroller.current) return;
     if (g.kind === 'node') {
       const rect = map.current.getBoundingClientRect();
-      const view = visibleVerticalBounds(scroller.current);
-      const pointerY = Math.max(view.top, Math.min(view.bottom, g.cursor.y));
       const scale = Number(sheet.current?.style.zoom || 1);
-      g.next = {
-        kind: 'node',
-        key: g.key,
-        point: {
-          x: Math.max(0, (g.cursor.x - rect.left) / scale - g.offset.x),
-          y: (pointerY - rect.top) / scale - g.offset.y,
-        },
-      };
+      const x = Math.max(0, (g.cursor.x - rect.left) / scale - g.offset.x);
+      const y = (g.cursor.y - rect.top) / scale - g.offset.y;
+      if (g.next?.kind === 'node' && g.next.point.x === x && g.next.point.y === y) return;
+      g.next = { kind: 'node', key: g.key, point: { x, y } };
     } else {
       g.next = {
         kind: 'size',
@@ -323,8 +348,8 @@ function Canvas({
     }
     setPreview(g.next);
   }
-  function scrollAtEdge(g: Gesture) {
-    if (g.kind !== 'node' || scrollFrame.current !== null) return;
+  function scheduleNodeFrame(g: Extract<Gesture, { kind: 'node' }>) {
+    if (scrollFrame.current !== null) return;
     let previous = performance.now();
     function step(time: number) {
       scrollFrame.current = null;
@@ -332,17 +357,18 @@ function Canvas({
       if (gesture.current !== g || !box) return;
       const view = visibleVerticalBounds(box);
       const edge = Math.min(36, (view.bottom - view.top) / 4);
-      if (edge <= 0) return;
       const above = Math.max(0, view.top + edge - g.cursor.y);
       const below = Math.max(0, g.cursor.y - (view.bottom - edge));
-      if (!above && !below) return;
-      // Scroll in screen pixels per millisecond, independent of zoom and refresh rate.
-      const speed = Math.min(1, Math.max(above, below) / edge);
-      const distance = Math.max(1, Math.min(32, time - previous) * speed * 0.8);
-      previous = time;
-      box.scrollBy(0, below ? distance : -distance);
-      update(g);
-      scrollFrame.current = requestAnimationFrame(step);
+      if (edge > 0 && (above || below)) {
+        // Scroll in screen pixels per millisecond, independent of zoom and refresh rate.
+        const speed = Math.min(1, Math.max(above, below) / edge);
+        const distance = Math.max(1, Math.min(32, time - previous) * speed * 0.8);
+        previous = time;
+        box.scrollBy(0, below ? distance : -distance);
+        scrollFrame.current = requestAnimationFrame(step);
+      }
+      // Project the real pointer after any canvas or page scroll, before this frame is painted.
+      flushSync(() => update(g));
     }
     scrollFrame.current = requestAnimationFrame(step);
   }
@@ -356,25 +382,29 @@ function Canvas({
     g.cursor = { x: e.clientX, y: e.clientY };
     if (!g.moved && Math.hypot(g.cursor.x - g.start.x, g.cursor.y - g.start.y) < 4) return;
     g.moved = true;
-    update(g);
-    scrollAtEdge(g);
+    if (g.kind === 'node') scheduleNodeFrame(g);
+    else update(g);
   }
-  function finish(e: PointerEvent<HTMLDivElement>, cancelled: boolean) {
-    const g = gesture.current;
-    if (!g || e.pointerId !== g.id) return;
+  function endGesture(g: Gesture, suppress: boolean) {
+    gesture.current = null;
+    if (g.target.hasPointerCapture(g.id)) g.target.releasePointerCapture(g.id);
     if (scrollFrame.current !== null) {
       cancelAnimationFrame(scrollFrame.current);
       scrollFrame.current = null;
     }
+    if (suppress) pendingGroup.current = null;
+    suppressClick.current = suppress;
+    setPreview(null);
+  }
+  function finish(e: PointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const g = gesture.current;
+    if (!g || e.pointerId !== g.id) return;
     if (g.moved && !cancelled) {
       g.cursor = { x: e.clientX, y: e.clientY };
       update(g);
       if (g.next) save(g.next);
     }
-    if (g.moved || cancelled) pendingGroup.current = null;
-    suppressClick.current = g.moved || cancelled;
-    gesture.current = null;
-    setPreview(null);
+    endGesture(g, g.moved || cancelled);
   }
   function keyMove(e: KeyboardEvent<HTMLButtonElement>, key?: string) {
     const dir = directions[e.key];
