@@ -180,3 +180,69 @@ test('object management lists all four types and opens their details from the ti
       .getByRole('heading', { name: '准备续借材料' }),
   ).toBeVisible();
 });
+
+test('object categories share one row and scroll independently on a crowded board', async ({
+  page,
+  request,
+}) => {
+  const month = '2049-11';
+  const goal = await request.post('/api/command', {
+    data: { op: 'goal.save', data: { title: '完成材料复测', month } },
+  });
+  await expect(goal).toBeOK();
+  const goalId = (await goal.json()).id;
+  const group = await request.post('/api/command', {
+    data: { op: 'group.save', data: { title: '逐片复测', count: 60, month, goalIds: [goalId] } },
+  });
+  await expect(group).toBeOK();
+  const conditionTitle = '等实验员确认复测时段';
+  const condition = await request.post('/api/command', {
+    data: {
+      op: 'condition.save',
+      data: { title: conditionTitle, month, goalId, status: 'waiting' },
+    },
+  });
+  await expect(condition).toBeOK();
+  await page.goto('/#groups');
+  const board = page.locator('.object-board');
+  const columns = board.locator('.object-column');
+  const actions = board.getByRole('region', { name: '行动', exact: true });
+  const conditions = board.getByRole('region', { name: '等待条件', exact: true });
+  const list = actions.getByRole('list');
+  await expect(list.getByText('逐片复测 · 60', { exact: true })).toHaveCount(1);
+  await expect(columns).toHaveCount(4);
+  const boxes = await columns.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const { left, right, top } = node.getBoundingClientRect();
+      return { left, right, top };
+    }),
+  );
+  for (let i = 1; i < boxes.length; i++) {
+    expect(boxes[i].top).toBeCloseTo(boxes[0].top, 0);
+    expect(boxes[i].left).toBeGreaterThanOrEqual(boxes[i - 1].right);
+  }
+  await expect(conditions.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  await list.hover();
+  const conditionTop = () => conditions.evaluate((el) => el.getBoundingClientRect().top);
+  const before = await conditionTop();
+  await page.mouse.wheel(0, 500);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect(await conditionTop()).toBeCloseTo(before, 0);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await expect(conditions.getByRole('heading')).not.toBeInViewport();
+  await board.hover();
+  await page.mouse.wheel(await board.evaluate((el) => el.scrollWidth), 0);
+  await expect(conditions.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  await conditions.getByRole('button', { name: `查看${conditionTitle}详情` }).click();
+  await expect(page.getByRole('dialog', { name: conditionTitle })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('combobox', { name: '对象类型' }).selectOption('condition');
+  await expect(columns).toHaveCount(1);
+  expect(await conditions.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(
+    0.9 * (await board.evaluate((el) => el.clientWidth)),
+  );
+  expect(await board.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});

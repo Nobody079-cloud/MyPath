@@ -126,29 +126,34 @@ function ObjectManagement({
           </select>
         </label>
       </header>
-      {kinds
-        .filter((kind) => filter === 'all' || filter === kind)
-        .map((kind) => (
-          <section key={kind} className="groups-section" aria-label={t(labels[kind])}>
-            <header>
-              <h3>{t(labels[kind])}</h3>
-              <button
-                className="outline"
-                type="button"
-                disabled={busy || (kind === 'condition' && !state.goals.length)}
-                onClick={() => onCreate(kind, null)}
-              >
-                {t(createLabels[kind])}
-              </button>
-            </header>
-            {kind === 'condition' && !state.goals.length && (
-              <p className="groups-empty">{t('创建目标后即可添加等待条件')}</p>
-            )}
-            {listings[kind].length > 0 && (
-              <ObjectList kind={kind} objects={listings[kind]} onOpen={onOpen} />
-            )}
-          </section>
-        ))}
+      <div className="object-board">
+        {kinds
+          .filter((kind) => filter === 'all' || filter === kind)
+          .map((kind) => (
+            <section key={kind} className="object-column" aria-label={t(labels[kind])}>
+              <header>
+                <h3>{t(labels[kind])}</h3>
+                <span className="object-count">{listings[kind].length}</span>
+                <button
+                  className="outline"
+                  type="button"
+                  aria-label={t(createLabels[kind])}
+                  title={t(createLabels[kind])}
+                  disabled={busy || (kind === 'condition' && !state.goals.length)}
+                  onClick={() => onCreate(kind, null)}
+                >
+                  <span aria-hidden="true">＋</span>
+                </button>
+              </header>
+              {kind === 'condition' && !state.goals.length && (
+                <p className="groups-empty">{t('创建目标后即可添加等待条件')}</p>
+              )}
+              {listings[kind].length > 0 && (
+                <ObjectList kind={kind} objects={listings[kind]} onOpen={onOpen} />
+              )}
+            </section>
+          ))}
+      </div>
     </section>
   );
 }
