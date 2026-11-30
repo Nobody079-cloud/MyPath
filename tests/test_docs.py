@@ -125,15 +125,16 @@ class ValidationTests(unittest.TestCase):
                     self.assertIn(token, text)
 
     def test_object_management_guides(self):
-        for filename, labels in [('README.md', ('Object Management', 'Goals', 'Members')),
-                                 ('README.zh-CN.md', ('对象管理', '目标', '组内成员'))]:
+        for filename, labels in [('README.md', ('Object Management', 'Goals', 'Members', 'Condition details')),
+                                 ('README.zh-CN.md', ('对象管理', '目标', '组内成员', '条件详情'))]:
             guide = (ROOT / filename).read_text()
             for label in (*labels, '↙'):
                 self.assertIn(label, guide, filename)
         handoff = ROOT / 'docs/FRONTEND_HANDOFF.md'
         if handoff.exists():
             guide = handoff.read_text()
-            for term in ('对象管理', '↙', '/#groups', 'ObjectDetail.tsx'):
+            for term in ('对象管理', '↙', '/#groups/group', '/#groups/action',
+                         '/#groups/condition', 'ObjectDetail.tsx'):
                 self.assertIn(term, guide)
             for link in re.findall(r'\]\((\.\./[^)#]+)\)', guide):
                 self.assertTrue((handoff.parent / link).is_file(), link)

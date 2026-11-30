@@ -18,7 +18,10 @@ test('manage nested groups, complete their actions and recalculate goal weights'
   const manage = async () => {
     await nav.getByRole('button', { name: '对象管理', exact: true }).click();
     await expect(page).toHaveURL(/#groups$/);
-    await expect(manager).toBeVisible();
+    await manager
+      .getByRole('navigation', { name: '对象类型' })
+      .getByRole('link', { name: '任务组', exact: true })
+      .click();
   };
   const save = async (name: string) => {
     await dialog.getByRole('button', { name: `保存${name}`, exact: true }).click();
@@ -121,7 +124,7 @@ test('manage nested groups, complete their actions and recalculate goal weights'
   await expect(details.getByText('折算占比 33.33%', { exact: true })).toBeVisible();
 });
 
-test('object management lists all four types and opens their details from the title', async ({
+test('category pages show one object type and conditions open their owning goal', async ({
   page,
   request,
 }) => {
@@ -134,34 +137,52 @@ test('object management lists all four types and opens their details from the ti
     return Number((await response.json()).id);
   }
   const goal = await create('goal', '续借实验仪器', { purpose: '预约下一周的量测时间' });
+  const preparation = await create('goal', '查清仪器使用时段');
   const group = await create('group', '准备续借材料', { count: 0, goalIds: [goal] });
   await create('action', '上传仪器使用记录', { groupId: group, month: null, goalIds: [goal] });
   await create('condition', '实验室回复', {
     goalId: goal,
+    preparationGoalId: preparation,
     status: 'waiting',
     result: '实验员周五前回复',
   });
   await page.goto('/#groups');
   const manager = page.getByRole('region', { name: '对象管理', exact: true });
+  const categories = manager.getByRole('navigation', { name: '对象类型' });
+  const category = (name: string) => categories.getByRole('link', { name, exact: true });
+  await expect(categories.getByRole('link')).toHaveCount(4);
+  await expect(category('目标')).toHaveAttribute('aria-current', 'page');
   for (const [type, title] of [
     ['目标', '续借实验仪器'],
     ['任务组', '准备续借材料'],
     ['行动', '上传仪器使用记录'],
     ['等待条件', '实验室回复'],
   ]) {
+    await category(type).click();
+    await expect(category(type)).toHaveAttribute('aria-current', 'page');
+    await expect(manager.getByRole('region')).toHaveCount(1);
     await expect(
       manager.getByRole('region', { name: type, exact: true }).getByText(title, { exact: true }),
     ).toBeVisible();
   }
-  const filter = manager.getByRole('combobox', { name: '对象类型' });
-  await filter.selectOption('condition');
-  await expect(manager.getByRole('region', { name: '行动', exact: true })).toHaveCount(0);
-  await manager.getByText('实验室回复', { exact: true }).dblclick();
+  const conditionRow = manager.getByRole('listitem').filter({ hasText: '实验室回复' });
+  await expect(conditionRow.getByText('对应目标：续借实验仪器', { exact: true })).toBeVisible();
+  await expect(conditionRow).not.toContainText('查清仪器使用时段');
+  await conditionRow.getByText('实验室回复', { exact: true }).dblclick();
+  const ownerDetail = page.getByRole('dialog', { name: '续借实验仪器', exact: true });
+  await expect(ownerDetail).toContainText('预约下一周的量测时间');
+  await ownerDetail.press('Escape');
+  await expect(category('等待条件')).toHaveAttribute('aria-current', 'page');
+  await conditionRow.getByRole('button', { name: /条件详情/ }).click();
   const conditionDetail = page.getByRole('dialog', { name: '实验室回复' });
   await expect(conditionDetail).toContainText('实验员周五前回复');
-  await page.keyboard.press('Escape');
+  await conditionDetail.getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑等待条件', exact: true });
+  await expect(editor.getByLabel('实际结果')).toHaveValue('实验员周五前回复');
+  await editor.press('Escape');
+  await conditionDetail.press('Escape');
   await expect(conditionDetail).not.toBeVisible();
-  await filter.selectOption('all');
+  await category('目标').click();
   const goalButton = manager.getByRole('button', { name: '查看续借实验仪器详情' });
   await goalButton.focus();
   await page.keyboard.press('Enter');
@@ -169,9 +190,11 @@ test('object management lists all four types and opens their details from the ti
     '预约下一周的量测时间',
   );
   await page.keyboard.press('Escape');
+  await category('行动').click();
   await manager.getByText('上传仪器使用记录', { exact: true }).dblclick();
   await expect(page.getByRole('dialog', { name: '上传仪器使用记录' })).toBeVisible();
   await page.keyboard.press('Escape');
+  await category('任务组').click();
   await manager.getByText('准备续借材料', { exact: true }).dblclick();
   await expect(page).toHaveURL(new RegExp('#groups/' + group + '/details$'));
   await expect(
@@ -181,68 +204,65 @@ test('object management lists all four types and opens their details from the ti
   ).toBeVisible();
 });
 
-test('object categories share one row and scroll independently on a crowded board', async ({
+test('category navigation supports deep links, narrow screens and browser history', async ({
   page,
-  request,
 }) => {
-  const month = '2049-11';
-  const goal = await request.post('/api/command', {
-    data: { op: 'goal.save', data: { title: '完成材料复测', month } },
-  });
-  await expect(goal).toBeOK();
-  const goalId = (await goal.json()).id;
-  const group = await request.post('/api/command', {
-    data: { op: 'group.save', data: { title: '逐片复测', count: 60, month, goalIds: [goalId] } },
-  });
-  await expect(group).toBeOK();
-  const conditionTitle = '等实验员确认复测时段';
-  const condition = await request.post('/api/command', {
-    data: {
-      op: 'condition.save',
-      data: { title: conditionTitle, month, goalId, status: 'waiting' },
-    },
-  });
-  await expect(condition).toBeOK();
-  await page.goto('/#groups');
-  const board = page.locator('.object-board');
-  const columns = board.locator('.object-column');
-  const actions = board.getByRole('region', { name: '行动', exact: true });
-  const conditions = board.getByRole('region', { name: '等待条件', exact: true });
-  const list = actions.getByRole('list');
-  await expect(list.getByText('逐片复测 · 60', { exact: true })).toHaveCount(1);
-  await expect(columns).toHaveCount(4);
-  const boxes = await columns.evaluateAll((nodes) =>
-    nodes.map((node) => {
-      const { left, right, top } = node.getBoundingClientRect();
-      return { left, right, top };
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/#groups/condition');
+  const manager = page.getByRole('region', { name: '对象管理', exact: true });
+  const types = manager.getByRole('navigation', { name: '对象类型' });
+  const waiting = types.getByRole('link', { name: '等待条件', exact: true });
+  await expect(waiting).toHaveAttribute('aria-current', 'page');
+  const tops = await types
+    .getByRole('link')
+    .evaluateAll((elements) => elements.map((el) => el.getBoundingClientRect().top));
+  expect(tops).toHaveLength(4);
+  for (const top of tops) expect(top).toBeCloseTo(tops[0], 0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  const action = types.getByRole('link', { name: '行动', exact: true });
+  await action.press('Enter');
+  await expect(page).toHaveURL(/#groups\/action$/);
+  await page.reload();
+  await expect(action).toHaveAttribute('aria-current', 'page');
+  await expect(manager.getByRole('button', { name: '新建行动', exact: true })).toBeVisible();
+  await expect(manager.getByRole('region', { name: '等待条件', exact: true })).toHaveCount(0);
+  await page.goBack();
+  await expect(waiting).toHaveAttribute('aria-current', 'page');
+  await expect(manager.getByRole('region', { name: '等待条件', exact: true })).toBeVisible();
+});
+
+test('English category links fit a 320px screen and explain the first waiting condition', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.route('**/api/state', (route) =>
+    route.fulfill({
+      json: {
+        goals: [],
+        groups: [],
+        actions: [],
+        conditions: [],
+        entries: [],
+        links: [],
+        dependencies: [],
+      },
     }),
   );
-  for (let i = 1; i < boxes.length; i++) {
-    expect(boxes[i].top).toBeCloseTo(boxes[0].top, 0);
-    expect(boxes[i].left).toBeGreaterThanOrEqual(boxes[i - 1].right);
-  }
-  await expect(conditions.getByRole('heading')).toBeInViewport({ ratio: 1 });
-  await list.hover();
-  const conditionTop = () => conditions.evaluate((el) => el.getBoundingClientRect().top);
-  const before = await conditionTop();
-  await page.mouse.wheel(0, 500);
-  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-  expect(await conditionTop()).toBeCloseTo(before, 0);
-
-  await page.setViewportSize({ width: 375, height: 812 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
-  await expect(conditions.getByRole('heading')).not.toBeInViewport();
-  await board.hover();
-  await page.mouse.wheel(await board.evaluate((el) => el.scrollWidth), 0);
-  await expect(conditions.getByRole('heading')).toBeInViewport({ ratio: 1 });
-  await conditions.getByRole('button', { name: `查看${conditionTitle}详情` }).click();
-  await expect(page.getByRole('dialog', { name: conditionTitle })).toBeVisible();
-  await page.keyboard.press('Escape');
-
-  await page.getByRole('combobox', { name: '对象类型' }).selectOption('condition');
-  await expect(columns).toHaveCount(1);
-  expect(await conditions.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(
-    0.9 * (await board.evaluate((el) => el.clientWidth)),
-  );
-  expect(await board.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.goto('/#groups/condition');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog');
+  await settings.getByRole('radio', { name: 'English' }).check();
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  const links = page.getByRole('navigation', { name: 'Object type' }).getByRole('link');
+  await expect(links).toHaveCount(4);
+  for (const link of await links.all()) await expect(link).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await expect(
+    page.getByRole('button', { name: 'New waiting condition', exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page
+      .getByRole('region', { name: 'Waiting condition', exact: true })
+      .getByText('Create a goal before adding a waiting condition.'),
+  ).toBeVisible();
 });

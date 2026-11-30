@@ -1,6 +1,6 @@
 import { useLanguage } from './Language';
 import { actionCount, monthText } from './i18n';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { Action, Group, Kind, State } from './types';
 import { labels } from './NewItem';
 import { conditionStatuses } from './ObjectDetail';
@@ -9,6 +9,7 @@ import './groups.css';
 
 interface GroupsViewProps {
   state: State;
+  category: Kind;
   groupId: number | null;
   details: boolean;
   busy: boolean;
@@ -25,44 +26,65 @@ type ListedObject = {
   month: string;
   status: string;
   context?: string;
-};
+} & (
+  { kind: Exclude<Kind, 'condition'> } | { kind: 'condition'; goalId: number; goalTitle: string }
+);
 
 function ObjectList({
-  kind,
   objects,
   onOpen,
 }: {
-  kind: Kind;
   objects: ListedObject[];
   onOpen: GroupsViewProps['onOpen'];
 }) {
   const { t, locale } = useLanguage();
   return (
     <ul className="groups-list">
-      {objects.map(({ id, title, month, status, context }) => (
-        <li key={id}>
+      {objects.map((object) => (
+        <li key={object.id}>
           <button
             type="button"
             className="object-entry"
-            aria-label={t('查看{name}详情', { name: title })}
-            onClick={() => onOpen(kind, id)}
+            aria-label={
+              object.kind === 'condition'
+                ? t('查看{name}的对应目标：{goal}', { name: object.title, goal: object.goalTitle })
+                : t('查看{name}详情', { name: object.title })
+            }
+            onClick={() =>
+              object.kind === 'condition'
+                ? onOpen('goal', object.goalId)
+                : onOpen(object.kind, object.id)
+            }
           >
             <span className="object-copy">
-              <strong>{title}</strong>
+              <strong>{object.title}</strong>
+              {object.kind === 'condition' && (
+                <small>{t('对应目标：{name}', { name: object.goalTitle })}</small>
+              )}
               <small>
-                <time dateTime={month}>{monthText(locale, month)}</time>
-                {context && <> {context}</>}
+                <time dateTime={object.month}>{monthText(locale, object.month)}</time>
+                {object.context && <> {object.context}</>}
               </small>
             </span>
-            <span className="groups-tally">{status}</span>
+            <span className="groups-tally">{object.status}</span>
             <span className="object-arrow" aria-hidden="true">
               ›
             </span>
           </button>
-          {kind === 'group' && (
-            <a className="groups-link" href={`#groups/${id}`}>
+          {object.kind === 'group' && (
+            <a className="groups-link" href={`#groups/${object.id}`}>
               {t('组内成员')}
             </a>
+          )}
+          {object.kind === 'condition' && (
+            <button
+              className="groups-link condition-details"
+              type="button"
+              aria-label={t('查看{name}的条件详情', { name: object.title })}
+              onClick={() => onOpen('condition', object.id)}
+            >
+              {t('条件详情')}
+            </button>
           )}
         </li>
       ))}
@@ -70,7 +92,12 @@ function ObjectList({
   );
 }
 
-const kinds = ['goal', 'group', 'action', 'condition'] as const;
+export const objectCategories = [
+  { kind: 'goal', href: '#groups', collection: 'goals' },
+  { kind: 'group', href: '#groups/group', collection: 'groups' },
+  { kind: 'action', href: '#groups/action', collection: 'actions' },
+  { kind: 'condition', href: '#groups/condition', collection: 'conditions' },
+] as const;
 const createLabels = {
   goal: '新建目标',
   group: '新建任务组',
@@ -79,87 +106,88 @@ const createLabels = {
 } as const;
 function ObjectManagement({
   state,
+  category,
   groups,
   busy,
   onCreate,
   onOpen,
-}: Pick<GroupsViewProps, 'state' | 'busy' | 'onCreate' | 'onOpen'> & { groups: ListedObject[] }) {
+}: Pick<GroupsViewProps, 'state' | 'category' | 'busy' | 'onCreate' | 'onOpen'> & {
+  groups: ListedObject[];
+}) {
   const { t } = useLanguage();
-  const [filter, setFilter] = useState<Kind | 'all'>('all');
-  const listings = {
-    goal: state.goals.map((goal) => ({
-      ...goal,
-      status: `${goal.completed} / ${actionCount(t, goal.total)}`,
-    })),
-    group: groups,
-    action: state.actions.map((action) => ({
-      ...action,
-      month: action.scheduledMonth,
-      status:
-        action.targetAmount === null
-          ? t(action.done ? '已完成' : '未完成')
-          : `${action.totalAmount}/${action.targetAmount} ${action.unit}`,
-    })),
-    condition: state.conditions.map((condition) => ({
-      ...condition,
-      status: t(conditionStatuses[condition.status]),
-    })),
-  };
+  let objects: ListedObject[];
+  switch (category) {
+    case 'group':
+      objects = groups;
+      break;
+    case 'goal':
+      objects = state.goals.map((goal) => ({
+        ...goal,
+        kind: category,
+        status: `${goal.completed} / ${actionCount(t, goal.total)}`,
+      }));
+      break;
+    case 'action':
+      objects = state.actions.map((action) => ({
+        ...action,
+        kind: category,
+        month: action.scheduledMonth,
+        status:
+          action.targetAmount === null
+            ? t(action.done ? '已完成' : '未完成')
+            : `${action.totalAmount}/${action.targetAmount} ${action.unit}`,
+      }));
+      break;
+    case 'condition': {
+      const goalNames = new Map(state.goals.map((goal) => [goal.id, goal.title]));
+      objects = state.conditions.map((condition) => ({
+        ...condition,
+        kind: category,
+        goalTitle: goalNames.get(condition.goalId) ?? t('未知目标'),
+        status: t(conditionStatuses[condition.status]),
+      }));
+      break;
+    }
+  }
+  const needsGoal = category === 'condition' && !state.goals.length;
   return (
     <section className="groups-page" aria-label={t('对象管理')}>
       <header className="groups-heading">
         <h2>{t('对象管理')}</h2>
-        <label className="object-filter">
-          {t('对象类型')}
-          <select
-            value={filter}
-            onChange={(event) =>
-              setFilter(kinds.find((kind) => kind === event.target.value) ?? 'all')
-            }
-          >
-            <option value="all">{t('全部')}</option>
-            {kinds.map((kind) => (
-              <option key={kind} value={kind}>
-                {t(labels[kind])}
-              </option>
-            ))}
-          </select>
-        </label>
+        <button
+          className="outline object-create"
+          type="button"
+          disabled={busy || needsGoal}
+          onClick={() => onCreate(category, null)}
+        >
+          {t(createLabels[category])}
+        </button>
       </header>
-      <div className="object-board">
-        {kinds
-          .filter((kind) => filter === 'all' || filter === kind)
-          .map((kind) => (
-            <section key={kind} className="object-column" aria-label={t(labels[kind])}>
-              <header>
-                <h3>{t(labels[kind])}</h3>
-                <span className="object-count">{listings[kind].length}</span>
-                <button
-                  className="outline"
-                  type="button"
-                  aria-label={t(createLabels[kind])}
-                  title={t(createLabels[kind])}
-                  disabled={busy || (kind === 'condition' && !state.goals.length)}
-                  onClick={() => onCreate(kind, null)}
-                >
-                  <span aria-hidden="true">＋</span>
-                </button>
-              </header>
-              {kind === 'condition' && !state.goals.length && (
-                <p className="groups-empty">{t('创建目标后即可添加等待条件')}</p>
-              )}
-              {listings[kind].length > 0 && (
-                <ObjectList kind={kind} objects={listings[kind]} onOpen={onOpen} />
-              )}
-            </section>
-          ))}
-      </div>
+      <nav className="object-tabs" aria-label={t('对象类型')}>
+        {objectCategories.map(({ kind, href, collection }) => (
+          <a
+            key={kind}
+            href={href}
+            aria-label={t(labels[kind])}
+            aria-current={kind === category ? 'page' : undefined}
+          >
+            <span>
+              {t(labels[kind])} <small>{state[collection].length}</small>
+            </span>
+          </a>
+        ))}
+      </nav>
+      <section className="object-category" aria-label={t(labels[category])}>
+        {needsGoal && <p className="groups-empty">{t('创建目标后即可添加等待条件')}</p>}
+        {objects.length > 0 && <ObjectList objects={objects} onOpen={onOpen} />}
+      </section>
     </section>
   );
 }
 
 export function GroupsView({
   state,
+  category,
   groupId,
   details,
   busy,
@@ -174,6 +202,7 @@ export function GroupsView({
   function listGroup(group: Group): ListedObject {
     const parent = group.parentId === null ? undefined : byId.get(group.parentId);
     return {
+      kind: 'group',
       ...group,
       status: `${group.completed} / ${actionCount(t, group.total)}`,
       context: parent && t('· 上级：') + parent.title,
@@ -183,6 +212,7 @@ export function GroupsView({
     return (
       <ObjectManagement
         state={state}
+        category={category}
         groups={state.groups.map(listGroup)}
         busy={busy}
         onCreate={onCreate}
@@ -194,7 +224,7 @@ export function GroupsView({
     return (
       <section className="groups-page">
         <h2>{t('未找到任务组')}</h2>
-        <a className="groups-link" href="#groups">
+        <a className="groups-link" href="#groups/group">
           {t('返回对象管理')}
         </a>
       </section>
@@ -208,7 +238,7 @@ export function GroupsView({
   return (
     <section className="groups-page" aria-label={details ? t('任务组详情') : t('任务组成员')}>
       <nav className="groups-path" aria-label={t('任务组路径')}>
-        <a href="#groups">{t('对象管理')}</a>
+        <a href="#groups/group">{t('对象管理')}</a>
         {parent && (
           <>
             <span aria-hidden="true">/</span>
@@ -304,7 +334,7 @@ export function GroupsView({
               </button>
             </header>
             {children.length > 0 && (
-              <ObjectList kind="group" objects={children.map(listGroup)} onOpen={onOpen} />
+              <ObjectList objects={children.map(listGroup)} onOpen={onOpen} />
             )}
           </section>
           <section aria-label={t('组内行动')} className="groups-section">

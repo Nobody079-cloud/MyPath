@@ -8,7 +8,7 @@ import './style.css';
 import { actionCount, isMessage, monthText, type Message } from './i18n';
 import { Settings } from './Appearance';
 import { planningRelations } from './planningRelations';
-import { GroupsView } from './GroupsView';
+import { GroupsView, objectCategories } from './GroupsView';
 import { GoalsView } from './GoalsView';
 import { Workflow } from './Workflow';
 import { NewItem, labels } from './NewItem';
@@ -21,15 +21,20 @@ const sections = [
   { id: 'workflow', title: '图示', icon: '⑂' },
 ] as const;
 function readRoute() {
-  const group = /^#groups(?:\/(\d+)(\/details)?)?$/.exec(window.location.hash);
-  if (group)
-    return {
-      section: 'groups' as const,
-      groupId: group[1] ? Number(group[1]) : null,
-      details: Boolean(group[2]),
-    };
-  const section = sections.find(({ id }) => window.location.hash === `#${id}`)?.id ?? 'timeline';
-  return { section, groupId: null, details: false };
+  const hash = window.location.hash;
+  const group = /^#groups\/(\d+)(\/details)?$/.exec(hash);
+  const categoryPage = objectCategories.find(({ href }) => href === hash);
+  const section =
+    group || categoryPage
+      ? 'groups'
+      : (sections.find(({ id }) => hash === `#${id}`)?.id ?? 'timeline');
+  const category: Kind = categoryPage?.kind ?? 'group';
+  return {
+    section,
+    category,
+    groupId: group ? Number(group[1]) : null,
+    details: Boolean(group?.[2]),
+  };
 }
 const empty: State = {
   goals: [],
@@ -977,6 +982,7 @@ function App() {
             </>
           ) : section === 'groups' ? (
             <GroupsView
+              category={route.category}
               onOpen={openDetail}
               onDependency={changeDependency}
               state={state}
