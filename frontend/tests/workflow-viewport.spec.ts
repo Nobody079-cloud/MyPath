@@ -94,15 +94,18 @@ test('fit, pan and zoom a group diagram without editing positions; drag at the c
   await restore.click();
   await zoom.getByRole('button', { name: '适合全图' }).click();
   const first = await bounds(card);
+  const neighbor = diagram.locator('.workflow-node').nth(1);
+  const neighborBefore = await bounds(neighbor);
   await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
   await page.mouse.down();
   await page.mouse.move(first.x + first.width / 2 - 70, first.y + first.height / 2 - 70, {
     steps: 4,
   });
+  expect(Math.abs((await bounds(card)).y - first.y + 70)).toBeLessThan(2);
+  expect(Math.abs((await bounds(neighbor)).y - neighborBefore.y)).toBeLessThan(2);
   await page.mouse.up();
-  // Persisted coordinates and keyboard moves share the existing logical top-left boundary.
   await expect(card).toHaveCSS('left', '0px');
-  await expect(card).toHaveCSS('top', '0px');
+  expect(Math.abs((await bounds(card)).y - first.y + 70)).toBeLessThan(2);
 });
 
 test('preserve fractional positions after saving a 125% drag and disable zoom at its bounds', async ({
@@ -112,7 +115,7 @@ test('preserve fractional positions after saving a 125% drag and disable zoom at
   const response = await request.post('/api/command', {
     data: {
       op: 'group.save',
-      data: { title: '小数坐标', month: '2044-03', count: 1, goalIds: [] },
+      data: { title: '小数坐标', month: '2044-03', count: 2, goalIds: [] },
     },
   });
   await expect(response).toBeOK();
@@ -123,36 +126,73 @@ test('preserve fractional positions after saving a 125% drag and disable zoom at
   const zoom = diagram.getByRole('group', { name: '画布缩放' });
   const zoomIn = zoom.getByRole('button', { name: '放大' });
   const zoomOut = zoom.getByRole('button', { name: '缩小' });
-  const position = () =>
-    card.evaluate((el) => {
-      const style = getComputedStyle(el);
-      return { x: parseFloat(style.left), y: parseFloat(style.top) };
-    });
+  const position = async () => {
+    const scale = parseFloat(await zoom.locator('output').innerText()) / 100;
+    return diagram.locator('.workflow-node').evaluateAll((nodes, scale) => {
+      const [first, other] = nodes.map((node) => node.getBoundingClientRect());
+      return { x: (first.x - other.x) / scale, y: (first.y - other.y) / scale };
+    }, scale);
+  };
   await zoomIn.click();
   await card.scrollIntoViewIfNeeded();
+  const view = diagram.locator('.workflow-scroll');
+  await view.evaluate((el) => el.scrollBy(0, -80));
   const initial = await position(),
     rect = await bounds(card);
   const x = Math.round(rect.x + rect.width / 2),
     y = Math.round(rect.y + rect.height / 2);
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + 31, y + 17, { steps: 4 });
+  await page.mouse.move(x + 31, y - 57, { steps: 4 });
   await page.mouse.up();
   const moved = await position();
   expect(moved.x - initial.x).toBeCloseTo(31 / 1.25, 1);
-  expect(moved.y - initial.y).toBeCloseTo(17 / 1.25, 1);
+  expect(moved.y - initial.y).toBeCloseTo(-57 / 1.25, 1);
+  // Move beyond the visible viewport so fitting the original sheet would crop this node.
+  for (let i = 0; i < 16; i++) await card.press('Shift+ArrowUp');
+  const raised = await position();
+  expect(raised.y - moved.y).toBeCloseTo(-16 * 48, 1);
   await diagram.getByRole('button', { name: '修改', exact: true }).click();
   await page.reload();
-  await expect.poll(position).toEqual(moved);
+  await expect
+    .poll(position)
+    .toEqual({ x: expect.closeTo(raised.x, 1), y: expect.closeTo(raised.y, 1) });
   for (let i = 0; i < 7; i++) await zoomIn.click();
   await expect(zoom.locator('output')).toHaveText('400%');
   await expect(zoomIn).toBeDisabled();
   await zoomOut.click();
   await expect(zoomIn).toBeEnabled();
   await zoom.getByRole('button', { name: '适合全图' }).click();
-  for (let i = 0; i < 11; i++) await zoomOut.click();
+  const viewport = await bounds(view);
+  for (const node of await diagram.locator('.workflow-node').all()) {
+    const rect = await bounds(node);
+    expect(rect.y).toBeGreaterThanOrEqual(viewport.y);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(viewport.y + viewport.height);
+  }
+  for (let i = 0; i < 11 && (await zoomOut.isEnabled()); i++) await zoomOut.click();
   await expect(zoom.locator('output')).toHaveText('10%');
   await expect(zoomOut).toBeDisabled();
   await zoomIn.click();
   await expect(zoomOut).toBeEnabled();
+
+  // Reopen a tall saved layout and fit below the usual 10% minimum in a single step.
+  const key = await card.getAttribute('data-workflow-node');
+  if (!key) throw new Error('Missing workflow node');
+  await page.evaluate(
+    ({ id, key }) => {
+      localStorage.setItem(
+        'mypath.workflow.layout.v1.group-' + id,
+        JSON.stringify({ baseline: { [key]: { x: 24, y: -6000 } } }),
+      );
+    },
+    { id, key },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.reload();
+  await zoom.getByRole('button', { name: '适合全图' }).click();
+  await page.evaluate(async () => {
+    for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+  });
+  expect(parseFloat(await zoom.locator('output').innerText())).toBeLessThan(10);
+  await expect(zoomOut).toBeDisabled();
 });

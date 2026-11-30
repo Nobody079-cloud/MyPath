@@ -44,6 +44,11 @@ const directions: Record<string, Point | undefined> = {
   ArrowDown: { x: 0, y: 1 },
 };
 const edgeKinds = ['group', 'action', 'condition', 'dependency', 'unlink'] as const;
+function visibleVerticalBounds(box: HTMLDivElement) {
+  const { top } = box.getBoundingClientRect();
+  return { top: Math.max(0, top), bottom: Math.min(window.innerHeight, top + box.clientHeight) };
+}
+
 function cardAtZoom(zoom: number) {
   if (zoom >= 0.85) return { detail: 'full', width: cardWidth, height: cardHeight };
   if (zoom >= 0.65) return { detail: 'compact', width: cardWidth, height: 74 };
@@ -53,7 +58,11 @@ function cardAtZoom(zoom: number) {
   return { detail: 'square', width: side, height: side };
 }
 function finite(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function nonnegative(value: unknown): value is number {
+  return finite(value) && value >= 0;
 }
 
 function readPositions(raw: unknown): NodePositions {
@@ -61,7 +70,7 @@ function readPositions(raw: unknown): NodePositions {
   if (raw && typeof raw === 'object') {
     for (const [key, value] of Object.entries(raw)) {
       const p: unknown = value;
-      if (p && typeof p === 'object' && 'x' in p && 'y' in p && finite(p.x) && finite(p.y))
+      if (p && typeof p === 'object' && 'x' in p && 'y' in p && nonnegative(p.x) && finite(p.y))
         nodes[key] = { x: p.x, y: p.y };
     }
   }
@@ -82,8 +91,8 @@ function readLayout(storageKey: string): Layout {
     typeof s === 'object' &&
     'width' in s &&
     'height' in s &&
-    finite(s.width) &&
-    finite(s.height)
+    nonnegative(s.width) &&
+    nonnegative(s.height)
       ? { width: s.width, height: s.height }
       : null;
   return { baseline, size };
@@ -137,6 +146,7 @@ function Canvas({
     useCanvasViewport();
   const map = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
+  const scrollFrame = useRef<number | null>(null);
   const suppressClick = useRef(false);
   const [layout, setLayout] = useState(() => initialLayout(storageKey));
   // A null draft selects the computed native position, even if a saved override exists.
@@ -166,6 +176,7 @@ function Canvas({
     return () => {
       window.removeEventListener('storage', sync);
       window.clearTimeout(pendingGroup.current?.timer);
+      if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
     };
   }, [storageKey]);
   function save(
@@ -231,6 +242,7 @@ function Canvas({
   const positions: WorkflowGraph['positions'] = new Map();
   let width = graph.width;
   let height = graph.height;
+  let topInset = 0;
   for (const [key, auto] of graph.positions) {
     const p =
       preview?.kind === 'node' && preview.key === key
@@ -239,6 +251,7 @@ function Canvas({
     positions.set(key, { node: auto.node, x: p.x, y: p.y });
     width = Math.max(width, p.x + cardWidth + 70);
     height = Math.max(height, p.y + cardHeight + 70);
+    topInset = Math.max(topInset, -p.y);
   }
   const dirty = Object.keys(draft).length > 0;
   const neighbors = new Set<string>();
@@ -285,15 +298,18 @@ function Canvas({
   }
 
   function update(g: Gesture) {
-    if (!map.current) return;
+    if (!map.current || !scroller.current) return;
     if (g.kind === 'node') {
       const rect = map.current.getBoundingClientRect();
+      const view = visibleVerticalBounds(scroller.current);
+      const pointerY = Math.max(view.top, Math.min(view.bottom, g.cursor.y));
+      const scale = Number(sheet.current?.style.zoom || 1);
       g.next = {
         kind: 'node',
         key: g.key,
         point: {
-          x: Math.max(0, (g.cursor.x - rect.left) / zoom - g.offset.x),
-          y: Math.max(0, (g.cursor.y - rect.top) / zoom - g.offset.y),
+          x: Math.max(0, (g.cursor.x - rect.left) / scale - g.offset.x),
+          y: (pointerY - rect.top) / scale - g.offset.y,
         },
       };
     } else {
@@ -307,6 +323,29 @@ function Canvas({
     }
     setPreview(g.next);
   }
+  function scrollAtEdge(g: Gesture) {
+    if (g.kind !== 'node' || scrollFrame.current !== null) return;
+    let previous = performance.now();
+    function step(time: number) {
+      scrollFrame.current = null;
+      const box = scroller.current;
+      if (gesture.current !== g || !box) return;
+      const view = visibleVerticalBounds(box);
+      const edge = Math.min(36, (view.bottom - view.top) / 4);
+      if (edge <= 0) return;
+      const above = Math.max(0, view.top + edge - g.cursor.y);
+      const below = Math.max(0, g.cursor.y - (view.bottom - edge));
+      if (!above && !below) return;
+      // Scroll in screen pixels per millisecond, independent of zoom and refresh rate.
+      const speed = Math.min(1, Math.max(above, below) / edge);
+      const distance = Math.max(1, Math.min(32, time - previous) * speed * 0.8);
+      previous = time;
+      box.scrollBy(0, below ? distance : -distance);
+      update(g);
+      scrollFrame.current = requestAnimationFrame(step);
+    }
+    scrollFrame.current = requestAnimationFrame(step);
+  }
   function move(e: PointerEvent<HTMLDivElement>) {
     if (link && map.current) {
       const bounds = map.current.getBoundingClientRect();
@@ -318,10 +357,15 @@ function Canvas({
     if (!g.moved && Math.hypot(g.cursor.x - g.start.x, g.cursor.y - g.start.y) < 4) return;
     g.moved = true;
     update(g);
+    scrollAtEdge(g);
   }
   function finish(e: PointerEvent<HTMLDivElement>, cancelled: boolean) {
     const g = gesture.current;
     if (!g || e.pointerId !== g.id) return;
+    if (scrollFrame.current !== null) {
+      cancelAnimationFrame(scrollFrame.current);
+      scrollFrame.current = null;
+    }
     if (g.moved && !cancelled) {
       g.cursor = { x: e.clientX, y: e.clientY };
       update(g);
@@ -349,7 +393,7 @@ function Canvas({
       save({
         kind: 'node',
         key,
-        point: { x: Math.max(0, p.x + dir.x * amount), y: Math.max(0, p.y + dir.y * amount) },
+        point: { x: Math.max(0, p.x + dir.x * amount), y: p.y + dir.y * amount },
       });
       const target = e.currentTarget;
       requestAnimationFrame(() => target.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
@@ -473,7 +517,14 @@ function Canvas({
           aria-label={t('按月份排列的关系图，可滚动')}
           tabIndex={0}
         >
-          <CanvasSheet sheet={sheet} width={width + wireGutter}>
+          <CanvasSheet
+            sheet={sheet}
+            scroller={scroller}
+            topInset={topInset}
+            zoom={zoom}
+            width={width + wireGutter}
+            height={height}
+          >
             <div className="workflow-map" ref={map} style={{ height, marginLeft: wireGutter }}>
               <svg
                 className="workflow-lines"

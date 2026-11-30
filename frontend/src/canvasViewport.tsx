@@ -14,25 +14,46 @@ type Point = { x: number; y: number };
 const maxZoom = 4;
 
 function fitZoom(box: HTMLDivElement, world: HTMLDivElement) {
+  // CanvasSheet supplies logical dimensions; measuring the scaled box can round the fit limit.
   return Math.min(
     1,
-    Math.max(1, box.clientWidth - 12) / world.offsetWidth,
-    Math.max(1, box.clientHeight - 12) / world.offsetHeight,
+    Math.max(1, box.clientWidth - 12) / parseFloat(world.style.width),
+    Math.max(1, box.clientHeight - 12) / parseFloat(world.style.height),
   );
 }
 
 export function CanvasSheet({
   sheet,
+  scroller,
+  topInset,
+  zoom,
   width,
+  height,
   children,
 }: {
   sheet: RefObject<HTMLDivElement | null>;
+  scroller: RefObject<HTMLDivElement | null>;
+  topInset: number;
+  zoom: number;
   width: number;
+  height: number;
   children: ReactNode;
 }) {
+  const previousInset = useRef(topInset);
+  const insetPixels = Math.ceil(topInset * zoom);
+  // Grow the sheet above logical zero without moving the other nodes under the pointer.
+  useLayoutEffect(() => {
+    const delta = insetPixels - Math.ceil(previousInset.current * zoom);
+    if (delta) scroller.current?.scrollBy(0, delta);
+    previousInset.current = topInset;
+  }, [scroller, topInset, zoom, insetPixels]);
   return (
     <div className="workflow-world">
-      <div className="workflow-sheet" ref={sheet} style={{ width }}>
+      <div
+        className="workflow-sheet"
+        ref={sheet}
+        style={{ width, height: height + topInset, paddingTop: insetPixels / zoom }}
+      >
         {children}
       </div>
     </div>
@@ -59,7 +80,7 @@ export function useCanvasViewport() {
     measureMinimum();
     const observer = new ResizeObserver(measureMinimum);
     observer.observe(box);
-    observer.observe(world);
+    observer.observe(world, { box: 'border-box' });
     return () => observer.disconnect();
   }, []);
 
