@@ -66,6 +66,7 @@ test('manage nested groups, complete their actions and recalculate goal weights'
   await expect(page.getByRole('heading', { name: parent, exact: true })).toBeVisible();
   await page.getByRole('button', { name: '添加子任务组' }).click();
   await expect(dialog.getByLabel('上级任务组').locator('option:checked')).toHaveText(parent);
+  await expect(dialog.getByLabel('安排月份')).toHaveValue(month);
   await dialog.getByLabel('名称', { exact: true }).fill(child);
   await dialog.getByLabel('具体行动数量').fill('1');
   await save('任务组');
@@ -80,6 +81,7 @@ test('manage nested groups, complete their actions and recalculate goal weights'
   await expect(page).toHaveURL(/#groups\/\d+$/);
   await page.getByRole('button', { name: '添加行动' }).click();
   await expect(dialog.getByLabel('所属任务组').locator('option:checked')).toHaveText(child);
+  await expect(dialog.getByLabel('安排月份')).toHaveValue('');
   await dialog.getByLabel('名称', { exact: true }).fill('记录薄膜厚度');
   await save('行动');
   await expect(actions.getByRole('checkbox')).toHaveCount(2);
@@ -139,7 +141,11 @@ test('category pages show one object type and conditions open their owning goal'
   const goal = await create('goal', '续借实验仪器', { purpose: '预约下一周的量测时间' });
   const preparation = await create('goal', '查清仪器使用时段');
   const group = await create('group', '准备续借材料', { count: 0, goalIds: [goal] });
-  await create('action', '上传仪器使用记录', { groupId: group, month: null, goalIds: [goal] });
+  await create('action', '上传仪器使用记录', {
+    groupId: group,
+    month: null,
+    goalIds: [preparation],
+  });
   await create('condition', '实验室回复', {
     goalId: goal,
     preparationGoalId: preparation,
@@ -179,6 +185,8 @@ test('category pages show one object type and conditions open their owning goal'
   await conditionDetail.getByRole('button', { name: '编辑', exact: true }).click();
   const editor = page.getByRole('dialog', { name: '编辑等待条件', exact: true });
   await expect(editor.getByLabel('实际结果')).toHaveValue('实验员周五前回复');
+  await expect(editor.getByLabel('用于目标')).toHaveValue(String(goal));
+  await expect(editor.getByLabel('关联当前准备')).toHaveValue(String(preparation));
   await editor.press('Escape');
   await conditionDetail.press('Escape');
   await expect(conditionDetail).not.toBeVisible();
@@ -192,8 +200,16 @@ test('category pages show one object type and conditions open their owning goal'
   await page.keyboard.press('Escape');
   await category('行动').click();
   await manager.getByText('上传仪器使用记录', { exact: true }).dblclick();
-  await expect(page.getByRole('dialog', { name: '上传仪器使用记录' })).toBeVisible();
-  await page.keyboard.press('Escape');
+  const actionDetail = page.getByRole('dialog', { name: '上传仪器使用记录' });
+  await actionDetail.getByRole('button', { name: '编辑', exact: true }).click();
+  const actionEditor = page.getByRole('dialog', { name: '编辑行动' });
+  await expect(actionEditor.getByLabel('安排月份')).toHaveValue('');
+  await expect(actionEditor.getByLabel('所属任务组')).toHaveValue(String(group));
+  await expect(actionEditor.getByRole('checkbox', { name: /查清仪器使用时段/ })).toBeChecked();
+  await expect(actionEditor.getByRole('checkbox', { name: /续借实验仪器/ })).not.toBeChecked();
+  await actionEditor.press('Escape');
+  await expect(actionDetail.getByRole('button', { name: '编辑', exact: true })).toBeFocused();
+  await actionDetail.press('Escape');
   await category('任务组').click();
   await manager.getByText('准备续借材料', { exact: true }).dblclick();
   await expect(page).toHaveURL(new RegExp('#groups/' + group + '/details$'));

@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useLanguage } from './Language';
 import { actionCount, monthText, type Message } from './i18n';
 import { labels } from './NewItem';
-import type { Action, Condition, Goal, Kind, State } from './types';
+import type { Kind, State } from './types';
+import type { DraftSource } from './editorDraft';
 
 export type DetailSelection = { kind: Exclude<Kind, 'group'>; id: number };
 const collections = { goal: 'goals', action: 'actions', condition: 'conditions' } as const;
@@ -24,7 +25,7 @@ export function ObjectDetail({
   state: State;
   actionGoals: Map<number, Set<number>>;
   busy: boolean;
-  onEdit: (kind: DetailSelection['kind'], object: Action | Goal | Condition) => void;
+  onEdit: (source: DraftSource) => void;
   onClose: () => void;
 }) {
   const { t, locale } = useLanguage();
@@ -38,7 +39,9 @@ export function ObjectDetail({
   if (!object) return null;
   const date = 'scheduledMonth' in object ? object.scheduledMonth : object.month;
   const fields: [Message, ReactNode][] = [['安排月份', monthText(locale, date)]];
+  let editObject: () => void;
   if ('purpose' in object) {
+    editObject = () => onEdit({ kind: 'goal', entity: object });
     if (object.purpose) fields.push(['目标目的', object.purpose]);
     if (object.expectedMinutes) fields.push(['预计投入', `${object.expectedMinutes} ${t('分钟')}`]);
     fields.push([
@@ -70,6 +73,7 @@ export function ObjectDetail({
         </ul>,
       ]);
   } else if ('done' in object) {
+    editObject = () => onEdit({ kind: 'action', entity: object });
     fields.push(['完成进度', t(object.done ? '已完成' : '未完成')]);
     const group = state.groups.find((group) => group.id === object.groupId);
     if (group) fields.push(['所属任务组', group.title]);
@@ -91,6 +95,7 @@ export function ObjectDetail({
         ]);
     }
   } else {
+    editObject = () => onEdit({ kind: 'condition', entity: object });
     const goalName = (id: number) =>
       state.goals.find((goal) => goal.id === id)?.title ?? t('未知目标');
     fields.push(['用于目标', goalName(object.goalId)]);
@@ -133,7 +138,7 @@ export function ObjectDetail({
         aria-disabled={busy}
         onClick={() => {
           // Keep the invoking button focusable when the editor closes during a state refresh.
-          if (!busy) onEdit(selection.kind, object);
+          if (!busy) editObject();
         }}
       >
         {t('编辑')}

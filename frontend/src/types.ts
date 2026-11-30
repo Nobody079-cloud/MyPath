@@ -53,23 +53,19 @@ export interface State {
   links: { actionId: number; goalId: number }[];
   conditions: Condition[];
 }
-export type Kind = 'goal' | 'group' | 'action' | 'condition';
-export interface Draft {
-  kind: Kind;
+interface DraftFields {
   id?: number;
   title: string;
   month: string;
-  purpose: string;
-  expectedMinutes: number;
-  count: number;
-  parentId: number | null;
-  weightPercent: number;
-  targetAmount: number | null;
-  unit: string;
-  groupId: number | null;
-  goalIds: number[];
-  goalId: number | null;
-  preparationGoalId: number | null;
-  status: Condition['status'];
-  result: string;
 }
+export type Draft = DraftFields &
+  (
+    | ({ kind: 'goal' } & Pick<Goal, 'purpose' | 'expectedMinutes'>)
+    | ({ kind: 'group'; count: number } & Pick<Group, 'parentId' | 'weightPercent' | 'goalIds'>)
+    | ({ kind: 'action'; goalIds: number[] } & Pick<Action, 'groupId' | 'targetAmount' | 'unit'>)
+    | ({ kind: 'condition'; goalId: number | null } & Pick<
+        Condition,
+        'preparationGoalId' | 'status' | 'result'
+      >)
+  );
+export type Kind = Draft['kind'];
