@@ -27,15 +27,19 @@ type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type NodePositions = Record<string, Point>;
 type Layout = { baseline: NodePositions; size: Size | null };
-type Change = { kind: 'node'; key: string; point: Point } | { kind: 'size'; size: Size | null };
+type NodeMove = { kind: 'node'; key: string; point: Point };
+type Resize = { kind: 'size'; size: Size | null };
+type Change = NodeMove | Resize;
+type Projection = { x: number; y: number; clipPath: string };
+type Preview = (NodeMove & { scene: Projection }) | Resize;
 type Gesture = {
   id: number;
   target: HTMLButtonElement;
   start: Point;
   cursor: Point;
   moved: boolean;
-  next: Change | null;
-} & ({ kind: 'node'; key: string; offset: Point } | { kind: 'size'; original: Size });
+  next: Preview | null;
+} & ({ kind: 'node'; key: string; grab: Point } | { kind: 'size'; original: Size });
 
 const emptyLayout: Layout = { baseline: {}, size: null };
 const wireGutter = 36;
@@ -158,7 +162,7 @@ function Canvas({
   const [unlink, setUnlink] = useState<{ key: string; edge: string | null } | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null);
   const pendingGroup = useRef<{ id: number; timer: number } | null>(null);
-  const [preview, setPreview] = useState<Change | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [storageFailed, setStorageFailed] = useState(false);
@@ -265,11 +269,11 @@ function Canvas({
   let width = graph.width;
   let height = graph.height;
   let topInset = 0;
+  const drag = preview?.kind === 'node' ? preview : null;
   for (const [key, auto] of graph.positions) {
+    // Keep the scroll range current while dragging so releasing never resizes the viewport.
     const p =
-      preview?.kind === 'node' && preview.key === key
-        ? preview.point
-        : ((key in draft ? draft[key] : layout.baseline[key]) ?? auto);
+      drag?.key === key ? drag.point : ((key in draft ? draft[key] : layout.baseline[key]) ?? auto);
     positions.set(key, { node: auto.node, x: p.x, y: p.y });
     width = Math.max(width, p.x + cardWidth + 70);
     height = Math.max(height, p.y + cardHeight + 70);
@@ -301,16 +305,14 @@ function Canvas({
       next: null,
     };
     if (key !== undefined) {
-      const p = positions.get(key);
-      if (!p) return;
       e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
       e.currentTarget.focus({ preventScroll: true });
-      const rect = map.current.getBoundingClientRect();
       gesture.current = {
         ...base,
         kind: 'node',
         key,
-        offset: { x: (start.x - rect.left) / zoom - p.x, y: (start.y - rect.top) / zoom - p.y },
+        grab: { x: (start.x - rect.left) / rect.width, y: (start.y - rect.top) / rect.height },
       };
     } else {
       const rect = frame.current.getBoundingClientRect();
@@ -329,14 +331,44 @@ function Canvas({
   }
 
   function update(g: Gesture) {
-    if (!map.current || !scroller.current) return;
+    const world = sheet.current;
+    const box = scroller.current;
+    if (!world || !box) return;
     if (g.kind === 'node') {
-      const rect = map.current.getBoundingClientRect();
-      const scale = Number(sheet.current?.style.zoom || 1);
-      const x = Math.max(0, (g.cursor.x - rect.left) / scale - g.offset.x);
-      const y = (g.cursor.y - rect.top) / scale - g.offset.y;
-      if (g.next?.kind === 'node' && g.next.point.x === x && g.next.point.y === y) return;
-      g.next = { kind: 'node', key: g.key, point: { x, y } };
+      const rect = world.getBoundingClientRect();
+      const scale = Number(world.style.zoom || 1);
+      const { width, height } = cardAtZoom(scale);
+      // Project every node and wire together, outside WebKit's asynchronously scrolled layer.
+      const originX = rect.left / scale + wireGutter;
+      const originY = rect.top / scale + parseFloat(world.style.paddingTop);
+      const cardTop = g.cursor.y / scale - g.grab.y * height;
+      const x = Math.max(
+        0,
+        g.cursor.x / scale - g.grab.x * width - originX - (cardWidth - width) / 2,
+      );
+      const y = cardTop - originY - (cardHeight - height) / 2;
+      const view = box.getBoundingClientRect();
+      const left = view.left / scale - originX;
+      const right = left + box.clientWidth / scale;
+      const top = Math.min(view.top / scale, cardTop) - originY;
+      const bottom = Math.max((view.top + box.clientHeight) / scale, cardTop + height) - originY;
+      const clipPath = `polygon(${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px)`;
+      const previous = g.next;
+      if (
+        previous?.kind === 'node' &&
+        previous.point.x === x &&
+        previous.point.y === y &&
+        previous.scene.x === originX &&
+        previous.scene.y === originY &&
+        previous.scene.clipPath === clipPath
+      )
+        return;
+      g.next = {
+        kind: 'node',
+        key: g.key,
+        point: { x, y },
+        scene: { x: originX, y: originY, clipPath },
+      };
     } else {
       g.next = {
         kind: 'size',
@@ -364,7 +396,7 @@ function Canvas({
         const speed = Math.min(1, Math.max(above, below) / edge);
         const distance = Math.max(1, Math.min(32, time - previous) * speed * 0.8);
         previous = time;
-        box.scrollBy(0, below ? distance : -distance);
+        box.scrollBy({ top: below ? distance : -distance, behavior: 'instant' });
         scrollFrame.current = requestAnimationFrame(step);
       }
       // Project the real pointer after any canvas or page scroll, before this frame is painted.
@@ -399,12 +431,24 @@ function Canvas({
   function finish(e: PointerEvent<HTMLDivElement>, cancelled: boolean) {
     const g = gesture.current;
     if (!g || e.pointerId !== g.id) return;
-    if (g.moved && !cancelled) {
-      g.cursor = { x: e.clientX, y: e.clientY };
+    if (!g.moved || cancelled) {
+      endGesture(g, g.moved || cancelled);
+      return;
+    }
+    g.cursor = { x: e.clientX, y: e.clientY };
+    flushSync(() => {
       update(g);
       if (g.next) save(g.next);
-    }
-    endGesture(g, g.moved || cancelled);
+      endGesture(g, true);
+    });
+    const box = scroller.current;
+    if (g.kind !== 'node' || !box) return;
+    const view = visibleVerticalBounds(box);
+    if (g.cursor.y >= view.top && g.cursor.y <= view.bottom) return;
+    // Leave an outside grab point just inside the edge so the same spot can be grabbed again.
+    const rect = g.target.getBoundingClientRect();
+    const targetY = g.cursor.y < view.top ? view.top + 3 : view.bottom - 3;
+    box.scrollBy({ top: rect.top + g.grab.y * rect.height - targetY, behavior: 'instant' });
   }
   function keyMove(e: KeyboardEvent<HTMLButtonElement>, key?: string) {
     const dir = directions[e.key];
@@ -555,7 +599,21 @@ function Canvas({
             width={width + wireGutter}
             height={height}
           >
-            <div className="workflow-map" ref={map} style={{ height, marginLeft: wireGutter }}>
+            <div
+              className={drag ? 'workflow-map is-dragging' : 'workflow-map'}
+              ref={map}
+              style={
+                drag
+                  ? {
+                      height,
+                      width,
+                      left: drag.scene.x,
+                      top: drag.scene.y,
+                      clipPath: drag.scene.clipPath,
+                    }
+                  : { height, marginLeft: wireGutter }
+              }
+            >
               <svg
                 className="workflow-lines"
                 width={width}
@@ -648,7 +706,7 @@ function Canvas({
                 const { node } = p;
                 const square = card.detail === 'square';
                 const origin = cardOrigin(p);
-                const dragging = preview?.kind === 'node' && preview.key === key;
+                const held = drag?.key === key;
                 const canUnlink =
                   menuKey === key && graph.edges.some((e) => unlinkChoices(e, key).length > 0);
                 return (
@@ -658,7 +716,7 @@ function Canvas({
                       data-workflow-node={key}
                       data-detail={card.detail}
                       title={node.title}
-                      className={`workflow-node ${node.kind}${selectedKey && selectedKey !== key && !neighbors.has(key) ? ' workflow-muted' : ''}${dragging ? ' is-dragging' : ''}`}
+                      className={`workflow-node ${node.kind}${selectedKey && selectedKey !== key && !neighbors.has(key) ? ' workflow-muted' : ''}${held ? ' is-dragging' : ''}`}
                       aria-pressed={selectedKey === key}
                       aria-expanded={node.kind === 'group' ? expanded.has(node.id) : undefined}
                       aria-label={`${t(nodeLabels[node.kind])} ${node.title} · ${monthText(locale, node.month)} · ${node.status}`}

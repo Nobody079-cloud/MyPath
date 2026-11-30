@@ -88,6 +88,11 @@
 .workflow-map {
   position: relative;
 }
+.workflow-map.is-dragging {
+  position: fixed;
+  z-index: 11;
+  pointer-events: none;
+}
 .workflow-lines {
   overflow: visible;
   pointer-events: none;
@@ -214,13 +219,21 @@
   border-color: var(--border);
   background: var(--surface-alt);
 }
-.workflow-node.is-dragging,
 .workflow-node:focus-visible {
   z-index: 1;
 }
 .workflow-node.is-dragging {
+  z-index: 2;
   cursor: grabbing;
   box-shadow: 0 5px 18px var(--shadow);
+}
+body:has(.workflow-node.is-dragging) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.workflow-node.is-dragging + .workflow-node-menu,
+.workflow-node.is-dragging + .workflow-node-menu + .workflow-detail-button {
+  display: none;
 }
 .workflow-type {
   width: 100%;
