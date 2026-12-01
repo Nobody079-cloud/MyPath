@@ -85,8 +85,6 @@ The suite runs C core tests with AddressSanitizer and UndefinedBehaviorSanitizer
 
 For frontend development, run `make run` in one terminal and `npm --prefix frontend run dev` in another. Vite proxies `/api` requests to the C server, where progress is calculated.
 
-See the [code review guide](CONTRIBUTING.md) before committing changes.
-
 ## CLI example
 
 The commands use a separate database at `data/example.sqlite`.

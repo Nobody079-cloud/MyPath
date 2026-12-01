@@ -88,7 +88,7 @@ class ValidationTests(unittest.TestCase):
 
     def test_markdown_links_and_structure(self):
         readmes = [ROOT / 'README.md', ROOT / 'README.zh-CN.md']
-        files = [*readmes, ROOT / 'CONTRIBUTING.md', ROOT / 'vendor/README.md']
+        files = [*readmes, ROOT / 'vendor/README.md']
         files += [p for p in (ROOT / 'docs').glob('*.md')
                   if p.name.startswith('MVP') or p.name == 'PRODUCT_PLAN.md']
         for path in files:
@@ -118,17 +118,11 @@ class ValidationTests(unittest.TestCase):
                                 f'[{address}]({address})' in instructions,
                                 'Show the clickable local address after make run')
 
-    def test_readmes_link_to_review_instructions(self):
-        guide = (ROOT / 'CONTRIBUTING.md').read_text()
-        english, heading, chinese = guide.partition('\n## 提交前审核\n')
-        self.assertTrue(heading, 'Missing Chinese review section')
-        for name, anchor, section in [('README.md', '', english),
-                                      ('README.zh-CN.md', '#提交前审核', chinese)]:
+    def test_readmes_omit_local_review_instructions(self):
+        for name in ('README.md', 'README.zh-CN.md'):
             with self.subTest(guide=name):
-                readme = (ROOT / name).read_text()
-                self.assertIn(f'](CONTRIBUTING.md{anchor})', readme)
-                for detail in ('scripts/review.py', 'REVIEW_GOAL', 'DSH_BIN', 'DEEPSEEK_API_KEY'):
-                    self.assertIn(detail, section)
+                readme = (ROOT / name).read_text().casefold()
+                for detail in ('make review', 'scripts/review.py', 'deepseek', 'review_goal', 'dsh_bin'):
                     self.assertNotIn(detail, readme)
 
     def test_readme_cli_examples_use_example_database(self):

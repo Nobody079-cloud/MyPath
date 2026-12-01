@@ -74,8 +74,6 @@ make test
 
 前端开发时，在一个终端运行 `make run`，再在另一个终端运行 `npm --prefix frontend run dev`。Vite 将 `/api` 请求转发给 C 服务，业务进度由 C 服务计算。
 
-提交改动前，请参阅[代码审核指南](CONTRIBUTING.md#提交前审核)。
-
 ## CLI 示例（Command-line interface）
 
 以下命令使用独立数据库 `data/example.sqlite`。
