@@ -15,7 +15,7 @@ npm --prefix frontend ci
 make run
 ```
 
-Open [My Path on your computer](http://127.0.0.1:8765). For subsequent launches, run `make run` or double-click `scripts/start.command` in Finder. Press Ctrl-C in the terminal to stop the server. The server listens on `127.0.0.1` and requires no account.
+After `make run` starts the server, open <http://127.0.0.1:8765> in your browser. For subsequent launches, run `make run` or double-click `scripts/start.command` in Finder. Press Ctrl-C in the terminal to stop the server. The server listens on `127.0.0.1` and requires no account.
 
 ## Choose where to store your plan
 
@@ -74,22 +74,6 @@ make test
 
 The suite runs C core tests with AddressSanitizer and UndefinedBehaviorSanitizer, HTTP and CLI integration tests, C formatting and documentation checks, TypeScript and Prettier checks, a production build, and Playwright browser tests. Browser tests start local servers on ports 18765 and 18766. A sandbox must allow loopback connections and browser processes. Desktop and mobile-width screenshots are written to `build/mvp-desktop.png` and `build/mvp-mobile.png`.
 
-## Local code review
-
-Developers who maintain a local copy of `scripts/review.py` can use DeepSeek Harness to review a staged change. Fresh clones can build and test the application without that script. Review-specific tests that need it are skipped.
-
-Stage the files you intend to commit, inspect `git diff --cached`, then run:
-
-```sh
-REVIEW_GOAL='Completing one of four equally weighted actions shows 25% progress' make review
-```
-
-`REVIEW_GOAL` is optional. The command sends the staged diff and acceptance criteria to DeepSeek. Binary changes appear as summaries. The CLI runs read-only in a separate temporary directory. The script blocks known database and credential filenames and the root `data/` directory. Check the diff yourself for secrets embedded in source files.
-
-The script uses the absolute executable path supplied in `DSH_BIN`, then looks for `dsh` on `PATH`, with a fallback to the CLI bundled in the macOS desktop app. Without `DEEPSEEK_API_KEY` in the environment, it uses a temporary configuration to access the signed-in DeepSeek account and the `deepseek-flash` model. See the [DeepSeek headless CLI guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md).
-
-Read the report, verify any findings, and stage and review the final changes before running `make test`. Exit code zero means a report was produced or the staging area was empty. A CLI error, a five-minute timeout, or an empty report produces a nonzero exit code. The review integration tests use an offline CLI stand-in.
-
 ## Development
 
 | Files | Responsibility |
@@ -100,6 +84,8 @@ Read the report, verify any findings, and stage and review the final changes bef
 | `tests/`, `frontend/tests/` | Core, integration, persistence, documentation, and browser tests |
 
 For frontend development, run `make run` in one terminal and `npm --prefix frontend run dev` in another. Vite proxies `/api` requests to the C server, where progress is calculated.
+
+See the [code review guide](CONTRIBUTING.md) before committing changes.
 
 ## CLI example
 

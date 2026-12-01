@@ -88,7 +88,7 @@ class ValidationTests(unittest.TestCase):
 
     def test_markdown_links_and_structure(self):
         readmes = [ROOT / 'README.md', ROOT / 'README.zh-CN.md']
-        files = [*readmes, ROOT / 'vendor/README.md']
+        files = [*readmes, ROOT / 'CONTRIBUTING.md', ROOT / 'vendor/README.md']
         files += [p for p in (ROOT / 'docs').glob('*.md')
                   if p.name.startswith('MVP') or p.name == 'PRODUCT_PLAN.md']
         for path in files:
@@ -105,6 +105,31 @@ class ValidationTests(unittest.TestCase):
                     elif not target.exists() and 'docs' in target.parts:
                         continue  # Existing user policy intentionally excludes local docs from Git.
                     self.assertTrue(target.exists(), (path.name, link))
+
+    def test_readmes_show_local_address_after_start(self):
+        address = 'http://127.0.0.1:8765'
+        for name in ('README.md', 'README.zh-CN.md'):
+            with self.subTest(guide=name):
+                text = (ROOT / name).read_text()
+                _, launch, following = text.partition('\nmake run\n```\n')
+                self.assertTrue(launch, 'Missing startup command')
+                instructions = following.partition('\n## ')[0]
+                self.assertTrue(f'<{address}>' in instructions or
+                                f'[{address}]({address})' in instructions,
+                                'Show the clickable local address after make run')
+
+    def test_readmes_link_to_review_instructions(self):
+        guide = (ROOT / 'CONTRIBUTING.md').read_text()
+        english, heading, chinese = guide.partition('\n## 提交前审核\n')
+        self.assertTrue(heading, 'Missing Chinese review section')
+        for name, anchor, section in [('README.md', '', english),
+                                      ('README.zh-CN.md', '#提交前审核', chinese)]:
+            with self.subTest(guide=name):
+                readme = (ROOT / name).read_text()
+                self.assertIn(f'](CONTRIBUTING.md{anchor})', readme)
+                for detail in ('scripts/review.py', 'REVIEW_GOAL', 'DSH_BIN', 'DEEPSEEK_API_KEY'):
+                    self.assertIn(detail, section)
+                    self.assertNotIn(detail, readme)
 
     def test_readme_cli_examples_use_example_database(self):
         for guide in ('README.md', 'README.zh-CN.md'):
