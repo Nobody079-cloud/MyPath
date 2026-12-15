@@ -303,5 +303,18 @@
   "请求体须为 1 至 65536 字节": "The request must contain 1–65,536 bytes.",
   "需要 op 和 data 的 JSON 对象": "The request must contain an operation and a data object.",
   "1 项行动": "1 action",
-  "1 个子任务组": "1 subgroup"
+  "1 个子任务组": "1 subgroup",
+  "规划账本": "Ledger",
+  "待确认": "To confirm",
+  "已满足": "Met",
+  "未满足": "Unmet",
+  "松手取消": "Release to cancel",
+  "试算{name}": "Preview {name}",
+  "在图示中查看{name}": "Open {name} in workflow",
+  "全年": "All year",
+  "月份筛选尺": "Month scale",
+  "当前范围暂无记录": "No entries in this period.",
+  "查看全部": "Show all",
+  "查看全年": "Show full year",
+  "返回账本": "Back to ledger"
 }

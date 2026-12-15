@@ -1,6 +1,6 @@
 import { useLanguage } from './Language';
 import { monthText } from './i18n';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Kind, State } from './types';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import { buildDiagram, nodeLabels } from './workflowGraph';
@@ -10,13 +10,47 @@ export interface WorkflowProps {
   state: State;
   groupId?: number | null;
   busy: boolean;
+  focusKey?: string | null;
   onOpen: (kind: Kind, id: number) => void;
   onDependency: (from: string, to: string, operation: 'save' | 'remove') => Promise<boolean>;
 }
 
-export function Workflow({ state, groupId = null, busy, onOpen, onDependency }: WorkflowProps) {
+export function Workflow({
+  state,
+  groupId = null,
+  busy,
+  focusKey = null,
+  onOpen,
+  onDependency,
+}: WorkflowProps) {
   const { t, locale } = useLanguage();
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
+  const [selectedKey, setSelectedKey] = useState<string | null>(focusKey);
+  useEffect(() => {
+    if (!focusKey) return;
+    setSelectedKey(focusKey);
+    const match = /^(action|group)-(\d+)$/.exec(focusKey);
+    if (!match) return;
+    const [, kind, rawId] = match;
+    const id = Number(rawId);
+    const groupById = new Map(state.groups.map((g) => [g.id, g]));
+    const ancestors: number[] = [];
+    let parent =
+      kind === 'action'
+        ? (state.actions.find((a) => a.id === id)?.groupId ?? null)
+        : (groupById.get(id)?.parentId ?? null);
+    while (parent !== null) {
+      ancestors.push(parent);
+      parent = groupById.get(parent)?.parentId ?? null;
+    }
+    if (ancestors.length) {
+      setExpanded((current) => {
+        const next = new Set(current);
+        for (const gid of ancestors) next.add(gid);
+        return next;
+      });
+    }
+  }, [focusKey, state.actions, state.groups]);
   const graph = useMemo(
     () => buildDiagram(state, groupId, expanded, t),
     [state, groupId, expanded, t],
@@ -25,7 +59,6 @@ export function Workflow({ state, groupId = null, busy, onOpen, onDependency }: 
     () => new Map(state.groups.map((g) => [g.id, g.title])),
     [state.groups],
   );
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = selectedKey === null ? undefined : graph.positions.get(selectedKey)?.node;
   const connections = selected
     ? graph.edges.filter((edge) => edge.from === selected.key || edge.to === selected.key)

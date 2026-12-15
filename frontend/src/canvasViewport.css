@@ -57,9 +57,10 @@
   flex: 0 0 44px;
   overflow: hidden;
   border-bottom: 1px solid var(--border);
-  background: var(--surface-alt);
+  background: var(--surface);
   color: var(--muted);
   user-select: none;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .workflow-ruler time,

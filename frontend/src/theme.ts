@@ -15,8 +15,8 @@ export type Palette = Record<'accent' | 'bg' | 'fg', string> &
 export type Theme = Record<Scheme, Palette>;
 export const desktopName = '桌面工作台';
 export const desktop: Theme = {
-  light: { bg: '#F3F4F6', fg: '#252830', accent: '#2459D3' },
-  dark: { bg: '#191B20', fg: '#E6E8ED', accent: '#82A8FF' },
+  light: { bg: '#F1F2F5', fg: '#111215', accent: '#111215' },
+  dark: { bg: '#090A0D', fg: '#F2F4F8', accent: '#F2F4F8' },
 };
 export type Preferences = {
   locale?: Locale;
@@ -106,36 +106,39 @@ export function contrast(a: string, b: string) {
 export function tokens(colors: Palette, scheme: Scheme) {
   const { bg, fg, accent } = colors;
   const dark = scheme === 'dark';
-  const surface = colors.surface ?? mix(bg, '#ffffff', dark ? 0.055 : 0.85);
-  const warning = dark ? '#ebbc75' : '#85540f';
-  const danger = dark ? '#ffada3' : '#a12d29';
-  const success = dark ? '#8ad8b3' : '#256747';
+  const surface = colors.surface ?? mix(bg, '#ffffff', dark ? 0.045 : 0.94);
+  const warning = dark ? '#FF523B' : '#C93326';
+  const danger = dark ? '#FF6B5A' : '#B92B22';
+  const success = dark ? '#D6DCE6' : '#1E222B';
   return {
     bg,
     fg,
     accent,
     surface,
-    sidebar: colors.sidebar ?? mix(bg, fg, 0.035),
-    border: colors.border ?? mix(bg, fg, 0.19),
-    muted: mix(bg, fg, 0.72),
-    'surface-alt': mix(surface, fg, 0.055),
-    selection: mix(surface, accent, 0.13),
+    sidebar: colors.sidebar ?? mix(bg, fg, dark ? 0.025 : 0.022),
+    border: colors.border ?? mix(bg, fg, dark ? 0.14 : 0.12),
+    muted: mix(bg, fg, dark ? 0.58 : 0.62),
+    'surface-alt': mix(surface, fg, dark ? 0.045 : 0.032),
+    selection: mix(surface, accent, dark ? 0.12 : 0.08),
     'on-accent': contrast(accent, '#ffffff') >= contrast(accent, '#000000') ? '#ffffff' : '#000000',
     warning,
     danger,
     success,
-    dependency: dark ? '#b7acf3' : '#64549a',
-    'warning-bg': mix(surface, warning, 0.12),
-    'danger-bg': mix(surface, danger, 0.12),
-    'success-bg': mix(surface, success, 0.12),
-    shadow: dark ? '#00000044' : '#14182017',
-    scrim: '#10131a55',
+    dependency: dark ? '#98A0B0' : '#58606E',
+    'warning-bg': mix(surface, warning, dark ? 0.14 : 0.09),
+    'danger-bg': mix(surface, danger, dark ? 0.14 : 0.09),
+    'success-bg': mix(surface, fg, dark ? 0.08 : 0.05),
+    bevel: dark ? '#ffffff16' : '#ffffffeb',
+    'hair-strong': mix(bg, fg, dark ? 0.22 : 0.2),
+    shadow: dark ? '#00000080' : '#11121514',
+    scrim: dark ? '#00000099' : '#1112153d',
   };
 }
 export function applyTheme(theme: Theme, scheme: Scheme) {
   const root = document.documentElement;
   const colors = tokens(theme[scheme], scheme);
   root.style.colorScheme = scheme;
+  root.dataset.scheme = scheme;
   for (const [role, color] of Object.entries(colors)) root.style.setProperty('--' + role, color);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colors.bg);
 }

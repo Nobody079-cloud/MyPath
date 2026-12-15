@@ -9,7 +9,7 @@ test('preview, save both palettes, restore and switch named themes across views'
   const panel = page.getByRole('dialog', { name: '设置' });
   const root = page.locator('html');
   const save = panel.getByRole('button', { name: '保存', exact: true });
-  await expect(root).toHaveCSS('background-color', 'rgb(243, 244, 246)');
+  await expect(root).toHaveCSS('background-color', 'rgb(241, 242, 245)');
   await page.getByLabel('年份').selectOption('2026');
   await open.click();
   await panel.getByRole('tab', { name: '外观' }).click();
@@ -17,7 +17,7 @@ test('preview, save both palettes, restore and switch named themes across views'
   await expect(root).toHaveCSS('background-color', 'rgb(243, 234, 255)');
   await panel.press('Escape');
   await expect(open).toBeFocused();
-  await expect(root).toHaveCSS('background-color', 'rgb(243, 244, 246)');
+  await expect(root).toHaveCSS('background-color', 'rgb(241, 242, 245)');
   await expect(page.getByLabel('年份')).toHaveValue('2026');
   await open.click();
   await panel.getByRole('tab', { name: '外观' }).click();
@@ -32,7 +32,7 @@ test('preview, save both palettes, restore and switch named themes across views'
     'rgb(244, 234, 250)',
   );
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(panel.getByLabel('强调色 HEX')).toHaveValue('#82A8FF');
+  await expect(panel.getByLabel('强调色 HEX')).toHaveValue('#F2F4F8');
   await panel.getByLabel('强调色 HEX').fill('#BBCCDD');
   await panel.getByLabel('主题名称').fill('工作配色');
   await save.click();

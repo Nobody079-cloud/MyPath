@@ -10,6 +10,7 @@ import { Settings } from './Appearance';
 import { planningRelations } from './planningRelations';
 import { GroupsView, objectCategories } from './GroupsView';
 import { GoalsView } from './GoalsView';
+import { LedgerView } from './LedgerView';
 import { Workflow } from './Workflow';
 import { Editor } from './Editor';
 import { editorDraft, type DraftSource } from './editorDraft';
@@ -18,6 +19,7 @@ import { ActionRow, localDate } from './ActionRow';
 import { ObjectDetail, conditionStatuses as statuses, type DetailSelection } from './ObjectDetail';
 const sections = [
   { id: 'timeline', title: '年度时间轴', icon: '▦' },
+  { id: 'ledger', title: '规划账本', icon: '≡' },
   { id: 'goals', title: '目标栏目', icon: '◎' },
   { id: 'groups', title: '对象管理', icon: '▤' },
   { id: 'workflow', title: '图示', icon: '⑂' },
@@ -212,9 +214,20 @@ function App() {
   const [month, setMonth] = useState(thisMonth);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [detail, setDetail] = useState<DetailSelection | null>(null);
+  const [workflowFocusKey, setWorkflowFocusKey] = useState<string | null>(null);
+  const [ledgerReturnKey, setLedgerReturnKey] = useState<string | null>(null);
   function openDetail(kind: Kind, id: number) {
     if (kind === 'group') window.location.hash = `groups/${id}/details`;
     else setDetail({ kind, id });
+  }
+  function jumpToWorkflowFromLedger(key: string) {
+    setWorkflowFocusKey(key);
+    window.location.hash = 'workflow';
+  }
+  function returnToLedgerFromWorkflow() {
+    if (workflowFocusKey) setLedgerReturnKey(workflowFocusKey);
+    setWorkflowFocusKey(null);
+    window.location.hash = 'ledger';
   }
   const year = Number(month.slice(0, 4));
   useEffect(() => {
@@ -982,6 +995,32 @@ function App() {
                 </aside>
               </div>
             </>
+          ) : section === 'ledger' ? (
+            <LedgerView
+              state={state}
+              actionGoals={actionGoals}
+              month={month}
+              thisMonth={thisMonth}
+              today={today}
+              years={years}
+              busy={!loaded || busy}
+              returnKey={ledgerReturnKey}
+              onClearReturnKey={() => setLedgerReturnKey(null)}
+              onChangeMonth={setMonth}
+              onToggle={(id, done) => mutate({ op: 'action.complete', data: { id, done } })}
+              onLog={(actionId, amount, date, id, requestKey) => {
+                setToday(localDate());
+                return mutate({
+                  op: 'action.log',
+                  data: id
+                    ? { id, actionId, date, amount }
+                    : { actionId, date, amount, requestKey: requestKey ?? crypto.randomUUID() },
+                });
+              }}
+              onOpen={openDetail}
+              onEdit={edit}
+              onJumpToWorkflow={jumpToWorkflowFromLedger}
+            />
           ) : section === 'groups' ? (
             <GroupsView
               category={route.category}
@@ -1012,10 +1051,16 @@ function App() {
                 <h2>
                   {t('图示')} {locale === 'zh-Hans' && <span>Workflow</span>}
                 </h2>
+                {workflowFocusKey && (
+                  <button type="button" className="outline" onClick={returnToLedgerFromWorkflow}>
+                    ← {t('返回账本')}
+                  </button>
+                )}
               </div>
               <Workflow
                 state={state}
                 busy={busy}
+                focusKey={workflowFocusKey}
                 onDependency={changeDependency}
                 onOpen={openDetail}
               />
