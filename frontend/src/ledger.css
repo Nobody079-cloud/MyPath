@@ -1,20 +1,26 @@
 .ledger-sheet {
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-width: 0;
+  min-height: 0;
   container: ledger / inline-size;
 }
 
 .ledger-body {
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-width: 0;
+  min-height: 0;
 }
 
 .ledger-primary {
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-width: 0;
+  min-height: 0;
 }
 
 /* 1. Physical Vernier 12-Month Scale */
@@ -744,7 +750,8 @@
 }
 
 .ledger-empty-stage {
-  min-height: 220px;
+  flex: 1;
+  min-height: 300px;
   padding: 48px 24px 56px;
   display: flex;
   flex-direction: column;
@@ -776,11 +783,30 @@
   flex-wrap: wrap;
 }
 
+@media (min-width: 761px) and (min-height: 540px) {
+  .ledger-sheet {
+    overflow: hidden;
+  }
+  .ledger-body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+}
+
 @container ledger (min-width: 1460px) {
   .ledger-body.has-goals {
     display: grid;
     grid-template-columns: minmax(0, min(74%, 1260px)) minmax(300px, 1fr);
-    align-items: start;
+    align-items: stretch;
+    overflow: hidden;
+  }
+  .ledger-body.has-goals .ledger-primary {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
   }
   .ledger-body.has-goals .ledger-goals {
     order: 1;
@@ -790,6 +816,11 @@
     padding: 22px 26px 26px;
     gap: 22px;
     align-self: stretch;
+    align-content: start;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
   }
   .ledger-body:not(.has-goals) .ledger-primary {
     max-width: 1260px;

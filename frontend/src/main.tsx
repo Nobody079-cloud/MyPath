@@ -702,15 +702,6 @@ function App() {
         </div>
       </header>
 
-      {error && (
-        <div className="error-banner" role="alert">
-          {t(isMessage(error) ? error : '请求失败')}
-          <button onClick={() => void reload()} disabled={pending}>
-            {t('重新读取')}
-          </button>
-        </div>
-      )}
-
       <main className="folder-binder" data-section={section}>
         <nav className="folder-tabs" aria-label={t('我的规划')}>
           {dossiers.map((tab) => {
@@ -741,6 +732,14 @@ function App() {
         </nav>
 
         <div className={`folder-sheet${section === 'ledger' ? ' is-first-tab' : ''}`}>
+          {error && (
+            <div className="error-banner" role="alert">
+              {t(isMessage(error) ? error : '请求失败')}
+              <button onClick={() => void reload()} disabled={pending}>
+                {t('重新读取')}
+              </button>
+            </div>
+          )}
           <div className="folder-pane" key={section}>
             {section === 'ledger' ? (
               <LedgerView

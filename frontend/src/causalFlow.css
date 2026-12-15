@@ -9,8 +9,21 @@
 .causal-stage-wrap {
   padding: 22px 26px 28px;
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+@media (min-width: 761px) and (min-height: 540px) {
+  .causal-view {
+    overflow: hidden;
+  }
+  .causal-stage-wrap {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
 }
 
 .causal-stage {

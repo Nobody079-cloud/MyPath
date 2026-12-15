@@ -154,8 +154,21 @@ test('archival folder tabs deliver ledger, causal flow, workflow, timeline, arch
   // Widescreen proportion & container-query verification (1780px MacBook Pro & 2560px monitor)
   await page.getByRole('button', { name: '切换浅色' }).click();
   await page.setViewportSize({ width: 1780, height: 1100 });
-  const sheet1780 = await page.locator('.folder-sheet').boundingBox();
-  expect((sheet1780?.width ?? 0) / 1780).toBeGreaterThan(0.89);
+  const sheet = page.locator('.folder-sheet');
+  const sheet1780 = await sheet.boundingBox();
+  if (!sheet1780) throw new Error('Missing folder sheet');
+  expect(sheet1780.width / 1780).toBeGreaterThan(0.89);
+
+  // Switching across all 5 archival tabs must keep the main sheet frame size and position invariant
+  for (const label of ['因果流', '关系图', '时间轴', '档案库', '规划账本']) {
+    await nav.getByRole('button', { name: new RegExp(label) }).click();
+    const current = await sheet.boundingBox();
+    if (!current) throw new Error(`Missing sheet on tab ${label}`);
+    expect(current.x).toBeCloseTo(sheet1780.x, 1);
+    expect(current.y).toBeCloseTo(sheet1780.y, 1);
+    expect(current.width).toBeCloseTo(sheet1780.width, 1);
+    expect(current.height).toBeCloseTo(sheet1780.height, 1);
+  }
   await page.screenshot({ path: '../build/dossier-1780-filled-light.png' });
 
   // Verify compact centered empty month state at 1780x1100 (no giant blank void)

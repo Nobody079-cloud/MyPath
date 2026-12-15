@@ -55,7 +55,10 @@ test('keep the grab point under the pointer when a drag reverses across both edg
     await new Promise(requestAnimationFrame);
   });
   const viewport = await bounds(view);
-  const initialScroll = await page.evaluate(() => window.scrollY);
+  const outerScroller = page.locator('.folder-pane');
+  const getOuterScroll = () => outerScroller.evaluate((el) => el.scrollTop);
+  const setOuterScroll = (y: number) => outerScroller.evaluate((el, top) => el.scrollTo(0, top), y);
+  const initialScroll = await getOuterScroll();
   const start = await bounds(card);
   const x = Math.round(start.x + start.width * 0.3);
   const y = Math.round(start.y + start.height * 0.65);
@@ -129,14 +132,14 @@ test('keep the grab point under the pointer when a drag reverses across both edg
   await expect.poll(() => view.evaluate((el) => el.scrollTop)).toBeGreaterThan(innerBefore + 90);
   const innerScroll = await measureGrabError(centerY);
   const outerTarget = initialScroll >= 44 ? initialScroll - 44 : initialScroll + 44;
-  await page.evaluate((y) => window.scrollTo(0, y), outerTarget);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(outerTarget);
+  await setOuterScroll(outerTarget);
+  await expect.poll(getOuterScroll).toBe(outerTarget);
   const outerScroll = await measureGrabError(centerY);
-  await page.evaluate((y) => window.scrollTo(0, y), initialScroll);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(initialScroll);
+  await setOuterScroll(initialScroll);
+  await expect.poll(getOuterScroll).toBe(initialScroll);
   const top = await moveAndMeasure(above);
   const paintedAbove = await grabPointPainted(above);
-  const pageScroll = await page.evaluate(() => window.scrollY);
+  const pageScroll = await getOuterScroll();
   const selection = await page.evaluate(() => getSelection()?.toString());
   const heading = page.getByRole('heading', { name: '越界反向拖动', exact: true });
   // A trackpad can initiate native text selection on content above the canvas.

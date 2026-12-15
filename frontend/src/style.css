@@ -30,6 +30,10 @@
   box-sizing: border-box;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 html,
 body {
   overflow-x: clip;
@@ -222,15 +226,10 @@ textarea:focus {
    ========================================================= */
 .folder-binder {
   position: relative;
-  flex: 0 1 auto;
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-
-.folder-binder[data-section='workflow'],
-.folder-binder[data-section='flow'] {
-  flex: 1;
 }
 
 .folder-tabs {
@@ -316,7 +315,7 @@ textarea:focus {
 .folder-sheet {
   position: relative;
   z-index: 2;
-  flex: 0 1 auto;
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -325,11 +324,6 @@ textarea:focus {
   border: 1px solid var(--border);
   border-radius: var(--radius-sheet);
   box-shadow: var(--shadow-sheet);
-}
-
-.folder-binder[data-section='workflow'] .folder-sheet,
-.folder-binder[data-section='flow'] .folder-sheet {
-  flex: 1;
 }
 
 .folder-sheet.is-first-tab {
@@ -356,7 +350,38 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   animation: sheetSettle 160ms var(--ease-out);
+}
+
+.folder-sheet > .error-banner {
+  margin: 14px 20px 0;
+  flex-shrink: 0;
+}
+
+@media (min-width: 761px) and (min-height: 540px) {
+  .desk-wrap {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .folder-binder {
+    flex: 1;
+    min-height: 0;
+  }
+  .folder-sheet {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .folder-pane {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .folder-binder:is([data-section='ledger'], [data-section='flow']) .folder-pane {
+    overflow: hidden;
+  }
 }
 
 @keyframes sheetSettle {
