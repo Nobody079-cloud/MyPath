@@ -16,7 +16,8 @@ test('manage nested groups, complete their actions and recalculate goal weights'
   const map = page.getByRole('region', { name: '组内关系图' });
   const link = (name: string) => page.getByRole('link', { name, exact: true });
   const manage = async () => {
-    await nav.getByRole('button', { name: '对象管理', exact: true }).click();
+    await nav.getByRole('button', { name: /档案库/ }).click();
+    await page.getByRole('link', { name: '对象管理', exact: true }).click();
     await expect(page).toHaveURL(/#groups$/);
     await manager
       .getByRole('navigation', { name: '对象类型' })
@@ -45,7 +46,7 @@ test('manage nested groups, complete their actions and recalculate goal weights'
       .click();
   };
   const goalProgress = async (expected: string) => {
-    await nav.getByRole('button', { name: '目标', exact: true }).click();
+    await nav.getByRole('button', { name: /档案库/ }).click();
     const card = page
       .getByRole('article')
       .filter({ has: page.getByRole('heading', { name: goal }) });

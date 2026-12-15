@@ -316,5 +316,11 @@
   "当前范围暂无记录": "No entries in this period.",
   "查看全部": "Show all",
   "查看全年": "Show full year",
-  "返回账本": "Back to ledger"
+  "返回账本": "Back to ledger",
+  "因果流": "Causal flow",
+  "档案库": "Archive",
+  "关系图": "Diagram",
+  "目标总览": "Goals overview",
+  "切换深色": "Switch to dark mode",
+  "切换浅色": "Switch to light mode"
 }

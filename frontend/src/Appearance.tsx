@@ -481,19 +481,40 @@ export function Settings() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const dark = useSyncExternalStore(subscribeDark, () => darkQuery.matches);
+  const currentScheme = resolveScheme(settings.mode, dark);
   useLayoutEffect(() => {
-    if (!open) applyTheme(getTheme(settings), resolveScheme(settings.mode, dark));
-  }, [settings, open, dark]);
+    if (!open) applyTheme(getTheme(settings), currentScheme);
+  }, [settings, open, currentScheme]);
   function close() {
     setOpen(false);
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   }
+  function quickToggleScheme() {
+    const latest = readPreferences();
+    const nextMode: Mode = resolveScheme(latest.mode, dark) === 'dark' ? 'light' : 'dark';
+    const next: Preferences = { ...latest, mode: nextMode };
+    try {
+      writePreferences(next);
+    } catch {
+      // Apply in-memory even if storage is restricted.
+    }
+    setSettings(next);
+  }
   return (
     <>
       <button
+        type="button"
+        className="desk-pill"
+        aria-label={t(currentScheme === 'dark' ? '切换浅色' : '切换深色')}
+        onClick={quickToggleScheme}
+      >
+        <span aria-hidden="true">{currentScheme === 'dark' ? '☀' : '☾'}</span>
+        <span>{t(currentScheme === 'dark' ? '浅色' : '深色')}</span>
+      </button>
+      <button
         ref={trigger}
         type="button"
-        className="rail-settings"
+        className="desk-pill"
         aria-haspopup="dialog"
         onClick={() => {
           const latest = readPreferences();
@@ -505,7 +526,7 @@ export function Settings() {
         <span className="gear-icon" aria-hidden="true">
           ⚙︎
         </span>
-        {t('设置')}
+        <span>{t('设置')}</span>
       </button>
       {open && (
         <Editor

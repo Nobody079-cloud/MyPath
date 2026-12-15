@@ -1,11 +1,8 @@
 .ledger-sheet {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sheet, 14px);
-  box-shadow: var(--shadow-sheet);
-  overflow: hidden;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 /* 1. Physical Vernier 12-Month Scale */
@@ -422,7 +419,7 @@
   background: transparent;
   display: grid;
   place-items: center;
-  color: var(--on-accent);
+  color: var(--muted);
   padding: 0;
   font-size: 11px;
   line-height: 1;
@@ -432,6 +429,7 @@
 
 .ledger-chk:hover:not(:disabled) {
   border-color: var(--fg);
+  color: var(--fg);
   opacity: 1;
 }
 
@@ -443,6 +441,7 @@
 .ledger-chk.is-done {
   background: var(--accent);
   border-color: var(--accent);
+  color: var(--on-accent);
 }
 
 .ledger-grp-btn {

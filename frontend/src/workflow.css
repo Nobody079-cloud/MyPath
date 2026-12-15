@@ -3,10 +3,14 @@
   --flow-condition: var(--warning);
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sheet, 14px);
+  border-radius: var(--radius-md, 10px);
   overflow: hidden;
   background: var(--surface);
-  box-shadow: var(--shadow-sheet);
+}
+.sheet-workflow > .workflow {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 .workflow-key {
   display: flex;

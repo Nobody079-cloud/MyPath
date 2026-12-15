@@ -9,7 +9,7 @@ test.describe('monthly action touch targets', () => {
     });
     await expect(response).toBeOK();
     const { id } = await response.json();
-    await page.goto('/');
+    await page.goto('/#timeline');
     await page.getByLabel('年份', { exact: true }).selectOption('2053');
     await page.getByRole('button', { name: '查看 2053-12', exact: true }).tap();
     const row = page.getByTestId(`action-${id}`);
@@ -58,7 +58,7 @@ test('annual month tiles expand nested groups in place and offer both context ac
     },
   });
   await expect(crossMonth).toBeOK();
-  await page.goto('/');
+  await page.goto('/#timeline');
   await page.getByLabel('年份').selectOption('2051');
   const tile = page.locator('article.month-tile').filter({
     has: page.getByRole('button', { name: '查看 2051-08', exact: true }),

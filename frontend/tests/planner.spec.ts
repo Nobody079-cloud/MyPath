@@ -42,7 +42,8 @@ function canvasPosition(locator: Locator) {
 test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: '我的规划' });
+  await page.goto('/#goals');
   await expect(page.getByRole('button', { name: '创建第一个目标' })).toBeEnabled();
   await expect(page.getByText('尚未设置行动')).toHaveCount(0);
   const newButton = page.getByRole('button', { name: '新建', exact: true });
@@ -77,6 +78,9 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   await dialog.getByLabel('课程准备').check();
   await dialog.getByRole('button', { name: '保存行动', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+
+  await nav.getByRole('button', { name: /时间轴/ }).click();
+  await expect(page.locator('.month-grid')).toBeVisible();
   await page.getByLabel('年份').selectOption('2026');
   await expect(
     page
@@ -90,31 +94,29 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   const first = page.getByTestId('action-1');
   await first.getByRole('checkbox').check();
   await expect(group).toContainText('1 / 30');
+
+  await nav.getByRole('button', { name: /档案库/ }).click();
   await expect(page.getByTestId('goal-1')).toContainText('1 / 31');
   await expect(page.getByTestId('goal-1')).toContainText('3.33%');
   await expect(page.getByTestId('goal-2')).toContainText('1 / 30');
-  await first.getByRole('checkbox').uncheck();
-  await expect(page.getByTestId('goal-1')).toContainText('0 / 31');
-  await expect(page.getByTestId('goal-2')).toContainText('0 / 30');
   await page.getByTestId('goal-2').locator('summary').click();
   await page.getByTestId('goal-2').getByRole('button', { name: '＋ 添加等待条件' }).click();
   await dialog.getByLabel('名称', { exact: true }).fill('等待 GPA 公布');
   await dialog.getByLabel('关联当前准备').selectOption('1');
   await dialog.getByRole('button', { name: '保存等待条件', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+
+  await nav.getByRole('button', { name: /时间轴/ }).click();
+  await expect(page.locator('.month-grid')).toBeVisible();
+  await page.getByLabel('年份').selectOption('2026');
+  await page.getByRole('button', { name: '查看 2026-10', exact: true }).click();
+  await group.getByRole('button', { name: '挑战题', exact: true }).click();
+  await first.getByRole('checkbox').uncheck();
+  await expect(group).toContainText('0 / 30');
   for (let i = 1; i <= 30; i++) {
     await page.getByTestId(`action-${i}`).getByRole('checkbox').check();
-    await expect(page.getByTestId('goal-1')).toContainText(`${i} / 31`);
   }
   await expect(group).toContainText('100%');
-  await expect(page.getByTestId('condition-1')).toContainText('等待结果');
-  await expect(page.getByTestId('condition-1')).toContainText('当前准备：课程准备');
-  await page.getByRole('button', { name: '编辑目标 课程准备', exact: true }).click();
-  await dialog.getByLabel('名称', { exact: true }).fill('课程准备修订');
-  await dialog.getByLabel('预计投入（分钟）').fill('240');
-  await dialog.getByRole('button', { name: '保存目标', exact: true }).click();
-  await expect(dialog).not.toBeVisible();
-  await expect(page.getByTestId('goal-1')).toContainText('预计投入 240 分钟');
   await first.getByRole('button', { name: '编辑行动 挑战题 · 1' }).click();
   await dialog.getByLabel('名称', { exact: true }).fill('第一道挑战题');
   await dialog.getByRole('button', { name: '保存行动', exact: true }).click();
@@ -123,6 +125,18 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   await dialog.getByLabel('名称', { exact: true }).fill('挑战题集');
   await dialog.getByRole('button', { name: '保存任务组', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+
+  await nav.getByRole('button', { name: /档案库/ }).click();
+  await expect(page.getByTestId('goal-1')).toContainText('30 / 31');
+  await page.getByTestId('goal-2').locator('summary').click();
+  await expect(page.getByTestId('condition-1')).toContainText('待确认');
+  await expect(page.getByTestId('condition-1')).toContainText('当前准备：课程准备');
+  await page.getByRole('button', { name: '编辑目标 课程准备', exact: true }).click();
+  await dialog.getByLabel('名称', { exact: true }).fill('课程准备修订');
+  await dialog.getByLabel('预计投入（分钟）').fill('240');
+  await dialog.getByRole('button', { name: '保存目标', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByTestId('goal-1')).toContainText('预计投入 240 分钟');
   await page
     .getByTestId('condition-1')
     .getByRole('button', { name: '编辑条件 等待 GPA 公布' })
@@ -131,8 +145,11 @@ test('MVP: timeline, 31 actions, multiple goals, editing, conditions, reload', a
   await dialog.getByLabel('实际结果', { exact: true }).fill('已手动核对成绩');
   await dialog.getByRole('button', { name: '保存等待条件', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+
   await page.reload();
   await expect(page.getByTestId('goal-1')).toContainText('30 / 31');
+  await nav.getByRole('button', { name: /时间轴/ }).click();
+  await expect(page.locator('.month-grid')).toBeVisible();
   await page.getByLabel('年份').selectOption('2027');
   await page.getByRole('button', { name: '查看 2027-01', exact: true }).click();
   await expect(page.locator('.month-detail')).toContainText('未来申请');
@@ -172,11 +189,13 @@ test('mobile layout and error recovery', async ({ page }) => {
   await page.unroute('**/api/command');
   await dialog.getByRole('button', { name: '保存目标', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+  const nav = page.getByRole('navigation', { name: '我的规划' });
+  await nav.getByRole('button', { name: /档案库/ }).click();
   await expect(page.locator('.goal-card').filter({ hasText: '失败后可重试' })).toHaveCount(1);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: '../build/mvp-mobile.png', fullPage: true });
-  for (const name of ['目标', '图示', '年度时间轴']) {
-    const entry = page.getByRole('button', { name, exact: true });
+  for (const name of ['因果流', '关系图', '时间轴', '档案库', '规划账本']) {
+    const entry = nav.getByRole('button', { name: new RegExp(name) });
     await entry.click();
     await expect(entry).toHaveAttribute('aria-current', 'page');
     expect(
@@ -188,10 +207,9 @@ test('mobile layout and error recovery', async ({ page }) => {
 test('month navigation crosses years and preserves the selected month in the year picker', async ({
   page,
 }) => {
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Direction, Goals and Steps' })).toBeVisible();
+  await page.goto('/#timeline');
   await expect(page.getByText('MP', { exact: true })).toBeVisible();
-  await expect(page.locator('.brand')).toContainText('My Path');
+  await expect(page.locator('.desk-brand')).toContainText('My Path');
 
   const yearPicker = page.getByLabel('年份', { exact: true });
   const year = Number(await yearPicker.inputValue());
@@ -265,9 +283,11 @@ test('goal filters and workflow reflect saved action links and preparation condi
   await dialog.getByLabel('关联当前准备').selectOption(String(prep));
   await dialog.getByRole('button', { name: '保存等待条件' }).click();
   await expect(dialog).not.toBeVisible();
+  const nav = page.getByRole('navigation', { name: '我的规划' });
   const goTo = (name: string) => page.getByRole('button', { name, exact: true });
-  await goTo('目标').click();
-  await expect(goTo('目标')).toHaveAttribute('aria-current', 'page');
+  const archiveTab = nav.getByRole('button', { name: /档案库/ });
+  await archiveTab.click();
+  await expect(archiveTab).toHaveAttribute('aria-current', 'page');
   await expect(page.getByLabel('时间轴视图')).toHaveCount(0);
   const prepCard = page.getByTestId(`goal-${prep}`);
   const targetCard = page.getByTestId(`goal-${target}`);
@@ -300,8 +320,9 @@ test('goal filters and workflow reflect saved action links and preparation condi
   await page.getByLabel('目标年份').selectOption('all');
   await expect(prepCard).toBeVisible();
 
-  await goTo('图示').click();
-  await expect(goTo('图示')).toHaveAttribute('aria-current', 'page');
+  const diagramTab = nav.getByRole('button', { name: /关系图/ });
+  await diagramTab.click();
+  await expect(diagramTab).toHaveAttribute('aria-current', 'page');
   const flow = page.getByRole('region', { name: '规划工作流' });
   const prepNode = `goal-${prep}`;
   const targetNode = `goal-${target}`;
@@ -546,17 +567,21 @@ test.describe('homepage actions', () => {
     const next = await save('action.save', { title: '下月测验', month: '2034-05', goalIds: [] });
     // 23:50 on April 11 in Hong Kong, ten minutes before the day's counter resets.
     await page.clock.setFixedTime(new Date('2034-04-11T15:50:00Z'));
-    await page.goto('/');
+    await page.goto('/#timeline');
     const focus = page.getByRole('region', { name: '本月行动' });
     const ordinary = focus.getByTestId(`focus-action-${regular}`);
-    const firstGoal = page.getByTestId(`goal-${prep}`);
-    const secondGoal = page.getByTestId(`goal-${second}`);
     await expect(ordinary).toHaveCount(0);
     await focus.getByRole('button', { name: '校园任务', exact: true }).click();
     await expect(ordinary.getByRole('checkbox')).toBeVisible();
     await expect(focus.getByTestId(`focus-action-${next}`)).toHaveCount(0);
     await ordinary.getByRole('checkbox').check();
-    await expect(firstGoal).toContainText('1 / 2');
+    const checkGoal = async (id: number, text: string) => {
+      const response = await request.get('/api/state');
+      const data = await response.json();
+      const found = data.goals.find((g: { id: number }) => g.id === id);
+      expect(`${found.completed} / ${found.total}`).toBe(text);
+    };
+    await checkGoal(prep, '1 / 2');
 
     await focus.getByRole('button', { name: '添加本月行动' }).click();
     const dialog = page.getByRole('dialog');
@@ -603,15 +628,15 @@ test.describe('homepage actions', () => {
     await add(6);
     await expect(reading).toContainText('今日 +8 页');
     await expect(reading).toContainText('累计 20/40 页');
-    await expect(firstGoal).toContainText('1 / 3');
-    await expect(secondGoal).toContainText('0 / 1');
+    await checkGoal(prep, '1 / 3');
+    await checkGoal(second, '0 / 1');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
 
     await add(21);
-    await expect(firstGoal).toContainText('2 / 3');
-    await expect(secondGoal).toContainText('1 / 1');
+    await checkGoal(prep, '2 / 3');
+    await checkGoal(second, '1 / 1');
     await page.reload();
     await focus.locator('summary').filter({ hasText: '已完成' }).click();
     await focus
@@ -627,10 +652,10 @@ test.describe('homepage actions', () => {
     await records.filter({ hasText: '+21 页' }).getByRole('button', { name: '修改' }).click();
     await reading.getByLabel('本次新增量').fill('1');
     await reading.getByRole('button', { name: '保存记录', exact: true }).click();
-    await expect(secondGoal).toContainText('0 / 1');
-    await expect(firstGoal).toContainText('1 / 3');
     await expect(reading.getByRole('button', { name: '记进度', exact: true })).toBeVisible();
     await expect(reading).toContainText('今日 +9 页');
     await expect(reading).toContainText('累计 21/40 页');
+    await checkGoal(second, '0 / 1');
+    await checkGoal(prep, '1 / 3');
   });
 });

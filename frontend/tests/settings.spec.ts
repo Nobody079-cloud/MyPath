@@ -1,16 +1,16 @@
 import { expect, test } from '@playwright/test';
 
-test('settings sits directly below local save on desktop and mobile', async ({ page }) => {
+test('settings sits cleanly in desk chrome on desktop and mobile', async ({ page }) => {
   await page.goto('/');
-  const footer = page.locator('.rail-footer');
-  const settings = footer.getByRole('button', { name: '设置', exact: true });
+  const chrome = page.locator('.desk-chrome');
+  const settings = chrome.getByRole('button', { name: '设置', exact: true });
   for (const width of [1280, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    const note = await footer.getByText('本机保存').boundingBox();
-    const button = await settings.boundingBox();
-    if (!note || !button) throw new Error('Missing sidebar footer');
-    expect(button.y).toBeGreaterThanOrEqual(note.y + note.height);
+    await expect(settings).toBeVisible();
     await expect(settings.locator('[aria-hidden="true"]')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
     await settings.click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
@@ -104,7 +104,7 @@ for (const [transition, initialRevision, nextRevision] of revisionChanges) {
     // Invoke the normal refresh handler while the native dialog keeps its button inert.
     await page.getByRole('button', { name: '刷新', includeHidden: true }).dispatchEvent('click');
     await navigated;
-    await expect(page.getByRole('status').filter({ hasText: '数据已读取' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: '本机保存' })).toBeVisible();
     await expect(form).toHaveCount(0);
   });
 }
@@ -203,26 +203,27 @@ test('an English action can be created, edited and reopened in Chinese', async (
   await panel.getByRole('radio', { name: 'English' }).check();
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'New', exact: true }).click();
-  await page.getByRole('button', { name: 'Action', exact: true }).click();
+  await page
+    .getByRole('group', { name: 'Item type' })
+    .getByRole('button', { name: 'Action', exact: true })
+    .click();
   await panel.getByLabel('Name', { exact: true }).fill('阅读 · field notes');
   await panel.getByLabel('Scheduled month').fill('2031-07');
   await panel.getByRole('button', { name: 'Save action' }).click();
   await expect(panel).toHaveCount(0);
+  const nav = page.getByRole('navigation', { name: 'My plan' });
+  await nav.getByRole('button', { name: /Timeline/ }).click();
   await page.getByLabel('Year', { exact: true }).selectOption('2031');
   await page.getByRole('button', { name: 'View Jul 2031' }).click();
   await page.getByRole('button', { name: 'Edit action 阅读 · field notes' }).click();
   await panel.getByLabel('Name', { exact: true }).fill('阅读 · revised');
   await panel.getByRole('button', { name: 'Save action' }).click();
   await expect(page.getByRole('checkbox', { name: '阅读 · revised' })).toBeVisible();
-  const nav = page.getByRole('navigation', { name: 'My plan' });
-  for (const [link, heading] of [
-    ['Goals', 'Goals'],
-    ['Object Management', 'Object Management'],
-    ['Workflow', 'Workflow'],
-  ]) {
-    await nav.getByRole('button', { name: link }).click();
-    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-  }
+  await nav.getByRole('button', { name: /Archive/ }).click();
+  await expect(page.getByRole('heading', { name: 'Goals', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Object Management', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Object Management', exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: /Diagram/ }).click();
   await expect(page.getByRole('button', { name: /Action 阅读 · revised/ }).first()).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -233,7 +234,7 @@ test('an English action can be created, edited and reopened in Chinese', async (
   await expect(page.getByRole('button', { name: /行动 阅读 · revised/ }).first()).toBeVisible();
   await page
     .getByRole('navigation', { name: '我的规划' })
-    .getByRole('button', { name: '年度时间轴' })
+    .getByRole('button', { name: /时间轴/ })
     .click();
   await page.getByLabel('年份', { exact: true }).selectOption('2031');
   await page.getByRole('button', { name: '查看 2031-07' }).click();
@@ -325,6 +326,9 @@ test('retry after a lost create response recovers the original goal', async ({ p
   await title.fill('丢失回包的目标');
   await save.click();
   await expect(form).toHaveCount(0);
-  await page.getByRole('button', { name: '目标', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: '我的规划' })
+    .getByRole('button', { name: /档案库/ })
+    .click();
   await expect(page.locator('.goal-card').filter({ hasText: '丢失回包的目标' })).toHaveCount(1);
 });

@@ -13,7 +13,7 @@ export const nodeLabels = {
 } as const;
 
 const conditionStatus = {
-  waiting: '等待结果',
+  waiting: '待确认',
   met: '条件已满足',
   unmet: '条件未满足',
 } as const satisfies Record<Condition['status'], string>;

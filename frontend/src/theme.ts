@@ -130,6 +130,7 @@ export function tokens(colors: Palette, scheme: Scheme) {
     'success-bg': mix(surface, fg, dark ? 0.08 : 0.05),
     bevel: dark ? '#ffffff16' : '#ffffffeb',
     'hair-strong': mix(bg, fg, dark ? 0.22 : 0.2),
+    'tab-idle': mix(bg, fg, dark ? 0.035 : 0.035),
     shadow: dark ? '#00000080' : '#11121514',
     scrim: dark ? '#00000099' : '#1112153d',
   };

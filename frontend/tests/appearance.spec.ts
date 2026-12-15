@@ -4,7 +4,7 @@ test('preview, save both palettes, restore and switch named themes across views'
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.goto('/');
+  await page.goto('/#timeline');
   const open = page.getByRole('button', { name: '设置', exact: true });
   const panel = page.getByRole('dialog', { name: '设置' });
   const root = page.locator('html');
@@ -38,13 +38,18 @@ test('preview, save both palettes, restore and switch named themes across views'
   await save.click();
   await page.reload();
   await expect(root).toHaveCSS('color-scheme', 'dark');
-  await expect(page.locator('.intro .primary')).toHaveCSS('background-color', 'rgb(187, 204, 221)');
+  await expect(page.locator('.desk-actions .primary')).toHaveCSS(
+    'background-color',
+    'rgb(187, 204, 221)',
+  );
   await page.emulateMedia({ colorScheme: 'light' });
-  for (const label of ['目标', '对象管理', '图示', '年度时间轴']) {
-    const nav = page.getByRole('navigation').getByRole('button', { name: label });
+  for (const label of ['因果流', '关系图', '时间轴', '档案库', '规划账本']) {
+    const nav = page.getByRole('navigation', { name: '我的规划' }).getByRole('button', {
+      name: new RegExp(label),
+    });
     await nav.click();
     await expect(nav).toHaveCSS('color', 'rgb(129, 50, 105)');
-    await expect(page.locator('.topbar')).toHaveCSS('background-color', 'rgb(244, 234, 250)');
+    await expect(page.locator('.folder-sheet')).toHaveCSS('background-color', 'rgb(244, 234, 250)');
   }
   await open.click();
   await panel.getByRole('tab', { name: '外观' }).click();

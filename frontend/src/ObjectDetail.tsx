@@ -8,7 +8,7 @@ import type { DraftSource } from './editorDraft';
 export type DetailSelection = { kind: Exclude<Kind, 'group'>; id: number };
 const collections = { goal: 'goals', action: 'actions', condition: 'conditions' } as const;
 export const conditionStatuses = {
-  waiting: '等待结果',
+  waiting: '待确认',
   met: '条件已满足',
   unmet: '条件未满足',
 } as const;

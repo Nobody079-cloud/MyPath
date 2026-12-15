@@ -11,35 +11,57 @@ import { planningRelations } from './planningRelations';
 import { GroupsView, objectCategories } from './GroupsView';
 import { GoalsView } from './GoalsView';
 import { LedgerView } from './LedgerView';
+import { CausalFlowView } from './CausalFlowView';
 import { Workflow } from './Workflow';
 import { Editor } from './Editor';
 import { editorDraft, type DraftSource } from './editorDraft';
 import { NewItem } from './NewItem';
 import { ActionRow, localDate } from './ActionRow';
 import { ObjectDetail, conditionStatuses as statuses, type DetailSelection } from './ObjectDetail';
-const sections = [
-  { id: 'timeline', title: '年度时间轴', icon: '▦' },
-  { id: 'ledger', title: '规划账本', icon: '≡' },
-  { id: 'goals', title: '目标栏目', icon: '◎' },
-  { id: 'groups', title: '对象管理', icon: '▤' },
-  { id: 'workflow', title: '图示', icon: '⑂' },
+
+const dossiers = [
+  { id: 'ledger', num: '01', title: '规划账本', hash: 'ledger' },
+  { id: 'flow', num: '02', title: '因果流', hash: 'flow' },
+  { id: 'workflow', num: '03', title: '关系图', hash: 'workflow' },
+  { id: 'timeline', num: '04', title: '时间轴', hash: 'timeline' },
+  { id: 'archive', num: '05', title: '档案库', hash: 'goals' },
 ] as const;
+
+type DossierId = (typeof dossiers)[number]['id'];
+
 function readRoute() {
   const hash = window.location.hash;
   const group = /^#groups\/(\d+)(\/details)?$/.exec(hash);
   const categoryPage = objectCategories.find(({ href }) => href === hash);
-  const section =
-    group || categoryPage
-      ? 'groups'
-      : (sections.find(({ id }) => hash === `#${id}`)?.id ?? 'timeline');
+  let section: DossierId;
+  let archiveTab: 'goals' | 'groups' = 'goals';
+
+  if (group || categoryPage || hash === '#groups') {
+    section = 'archive';
+    archiveTab = 'groups';
+  } else if (hash === '#goals') {
+    section = 'archive';
+    archiveTab = 'goals';
+  } else if (hash === '#flow') {
+    section = 'flow';
+  } else if (hash === '#workflow') {
+    section = 'workflow';
+  } else if (hash === '#timeline') {
+    section = 'timeline';
+  } else {
+    section = 'ledger';
+  }
+
   const category: Kind = categoryPage?.kind ?? 'group';
   return {
     section,
+    archiveTab,
     category,
     groupId: group ? Number(group[1]) : null,
     details: Boolean(group?.[2]),
   };
 }
+
 const empty: State = {
   goals: [],
   groups: [],
@@ -65,6 +87,7 @@ function Meter({ progress }: { progress: Progress }) {
     </div>
   );
 }
+
 function TimelineGroup({
   group,
   mode,
@@ -183,6 +206,7 @@ function TimelineGroup({
     </div>
   );
 }
+
 function App() {
   const { t, locale } = useLanguage();
   const [state, setState] = useState<State>(empty);
@@ -206,16 +230,19 @@ function App() {
       document.removeEventListener('visibilitychange', sync);
     };
   }, [today]);
+
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<Message | ''>('');
   const [route, setRoute] = useState(readRoute);
   const { section } = route;
   const [view, setView] = useState<'year' | 'month'>('year');
   const [month, setMonth] = useState(thisMonth);
+  const [scopeAllYear, setScopeAllYear] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [detail, setDetail] = useState<DetailSelection | null>(null);
   const [workflowFocusKey, setWorkflowFocusKey] = useState<string | null>(null);
   const [ledgerReturnKey, setLedgerReturnKey] = useState<string | null>(null);
+
   function openDetail(kind: Kind, id: number) {
     if (kind === 'group') window.location.hash = `groups/${id}/details`;
     else setDetail({ kind, id });
@@ -229,6 +256,7 @@ function App() {
     setWorkflowFocusKey(null);
     window.location.hash = 'ledger';
   }
+
   const year = Number(month.slice(0, 4));
   useEffect(() => {
     const sync = () => {
@@ -239,6 +267,7 @@ function App() {
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, []);
+
   function stepPeriod(direction: -1 | 1) {
     const step = view === 'year' ? 12 : 1;
     const index = year * 12 + Number(month.slice(5)) - 1 + direction * step;
@@ -356,6 +385,7 @@ function App() {
     }
     await mutate(input, true);
   }
+
   const goalName = (id: number) => state.goals.find((g) => g.id === id)?.title ?? t('未知目标');
   const { actionGoals } = React.useMemo(() => planningRelations(state), [state]);
   const allItems = [
@@ -373,6 +403,7 @@ function App() {
       ...allItems.map((i) => Number(i.month?.slice(0, 4))).filter(Boolean),
     ]),
   ].sort((a, b) => a - b);
+
   const inMonth = (m: string) => ({
     goals: state.goals.filter((g) => g.month === m),
     groups: state.groups.filter((g) => g.month === m),
@@ -382,7 +413,9 @@ function App() {
   const selected = inMonth(month);
   const currentActions = state.actions.filter((action) => action.scheduledMonth === thisMonth);
   const completed = currentActions.filter((action) => action.done);
+  const waitingTotal = state.conditions.filter((c) => c.status === 'waiting').length;
   const groupById = new Map(state.groups.map((g) => [g.id, g]));
+
   function inScheduledGroup(id: number | null, period: string) {
     let group = id === null ? undefined : groupById.get(id);
     while (group) {
@@ -481,6 +514,7 @@ function App() {
       )
       .map(row);
   }
+
   const todayEntries = new Map<Action['id'], State['entries']>();
   for (const entry of state.entries) {
     if (entry.date !== today) continue;
@@ -533,7 +567,7 @@ function App() {
         <p>
           {t('用于')} {goalName(c.goalId)} · {monthText(locale, c.month)}
         </p>
-        {c.preparationGoalId && (
+        {c.preparationGoalId !== null && (
           <p>
             {t('当前准备：')}
             {goalName(c.preparationGoalId)}
@@ -551,8 +585,8 @@ function App() {
           <button
             className="text-button"
             disabled={busy}
-            aria-label={`${t('编辑目标')} ${g.title}`}
             onClick={() => edit({ kind: 'goal', entity: g })}
+            aria-label={`${t('编辑目标')} ${g.title}`}
           >
             {t('编辑')}
           </button>
@@ -575,13 +609,15 @@ function App() {
         <Meter progress={g} />
         <details className="goal-links">
           <summary>
-            {t('关联行动与等待条件')} <span aria-hidden="true">↙</span>
+            {t('关联行动与等待条件')}
+            <span aria-hidden="true">↙</span>
           </summary>
           <ul>
             {state.groups
               .filter((group) => group.goalIds.includes(g.id))
               .map((group) => (
                 <li key={`group-${group.id}`}>
+                  <span aria-hidden="true">▤</span>{' '}
                   <a
                     className="related-object-title"
                     href={`#groups/${group.id}/details`}
@@ -590,7 +626,8 @@ function App() {
                     {group.title}
                   </a>
                   <small>
-                    {t('设定占比')} {group.weightPercent}%
+                    {monthText(locale, group.month)} · {group.completed} /{' '}
+                    {actionCount(t, group.total)} · {t('设定占比')} {group.weightPercent}%
                   </small>
                 </li>
               ))}
@@ -622,216 +659,260 @@ function App() {
       </article>
     );
   }
+
   return (
-    <div className="app-shell">
-      <aside className="rail">
-        <a
-          className="brand"
-          href="#timeline"
-          aria-label={t('My Path 首页')}
-          onClick={() => setView('year')}
-        >
-          <span className="brand-icon" aria-hidden="true">
-            MP
-          </span>
-          <span>
-            My Path<small>STUDENT PLANNER</small>
-          </span>
-        </a>
-        <div className="rail-label">{t('我的规划')}</div>
-        <nav className="rail-nav" aria-label={t('我的规划')}>
-          {sections.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              aria-current={section === item.id ? 'page' : undefined}
-              onClick={() => {
-                if (item.id === 'timeline') setView('year');
-                window.location.hash = item.id;
-              }}
-            >
-              <span aria-hidden="true">{item.icon}</span>
-              {t(item.title)}
-            </button>
-          ))}
-        </nav>
-        <div className="rail-footer">
-          <div className="rail-note">
-            <span className="dot" /> {t('本机保存')}
-          </div>
-          <Settings />
-        </div>
-      </aside>
-      <main>
-        <header className="topbar">
-          <span className="workspace-path">
-            <span>{t('我的工作台')}</span> <span className="slash">/</span>{' '}
-            <span>{t('学生规划')}</span>
-          </span>
-          <div>
-            <span className="save-status" role="status">
-              {pending
-                ? t('正在处理…')
-                : (notice && t(notice)) || (loaded ? t('数据已读取') : t('正在读取…'))}
+    <div className="desk-wrap">
+      <header className="desk-chrome">
+        <div className="desk-brand-group">
+          <a
+            className="desk-brand"
+            href="#ledger"
+            aria-label={t('My Path 首页')}
+            onClick={() => setView('year')}
+          >
+            <span className="desk-mark" aria-hidden="true">
+              MP
             </span>
-            <button className="text-button" onClick={() => void reload()} disabled={pending}>
-              {t('刷新')}
-            </button>
-          </div>
-        </header>
-        <div className="content">
-          <section className="intro">
-            <div>
-              <h1 lang="en">Direction, Goals and Steps</h1>
-            </div>
-            <NewItem
-              disabled={!loaded || busy}
-              hasGoals={state.goals.length > 0}
-              onChoose={(kind) => edit({ kind })}
-            />
-          </section>
-          {error && (
-            <div className="error-banner" role="alert">
-              {t(isMessage(error) ? error : '请求失败')}
-              <button onClick={() => void reload()} disabled={pending}>
-                {t('重新读取')}
+            <span className="desk-title">My Path</span>
+          </a>
+          <span className="desk-divider" aria-hidden="true" />
+          <span className="desk-status" role="status">
+            <span className="desk-status-dot" aria-hidden="true" />
+            {pending
+              ? t('正在处理…')
+              : (notice && t(notice)) || (loaded ? t('本机保存') : t('正在读取…'))}
+          </span>
+          <button
+            type="button"
+            className="desk-refresh"
+            onClick={() => void reload()}
+            disabled={pending}
+          >
+            {t('刷新')}
+          </button>
+        </div>
+
+        <div className="desk-actions">
+          <Settings />
+          <NewItem
+            disabled={!loaded || busy}
+            hasGoals={state.goals.length > 0}
+            onChoose={(kind) => edit({ kind })}
+          />
+        </div>
+      </header>
+
+      {error && (
+        <div className="error-banner" role="alert">
+          {t(isMessage(error) ? error : '请求失败')}
+          <button onClick={() => void reload()} disabled={pending}>
+            {t('重新读取')}
+          </button>
+        </div>
+      )}
+
+      <main className="folder-binder">
+        <nav className="folder-tabs" aria-label={t('我的规划')}>
+          {dossiers.map((tab) => {
+            const active = section === tab.id;
+            return (
+              <button
+                type="button"
+                key={tab.id}
+                className={`folder-tab${active ? ' is-active' : ''}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => {
+                  if (tab.id === 'timeline') setView('year');
+                  window.location.hash = tab.hash;
+                }}
+              >
+                <span className="folder-tab-num" aria-hidden="true">
+                  {tab.num}
+                </span>
+                <span className="folder-tab-label">{t(tab.title)}</span>
+                {tab.id === 'ledger' && waitingTotal > 0 && (
+                  <span className="folder-tab-signal" aria-label={`${t('待确认')} ${waitingTotal}`}>
+                    {waitingTotal}
+                  </span>
+                )}
               </button>
-            </div>
-          )}
-          {section === 'timeline' ? (
-            <>
-              {view === 'year' && loaded && (
-                <section className="month-focus" aria-labelledby="focus-heading">
-                  <header className="focus-heading">
-                    <div>
-                      <p>{monthText(locale, thisMonth, 'heading')}</p>
-                      <h2 id="focus-heading">{t('本月行动')}</h2>
-                    </div>
-                    <button
-                      className="outline"
-                      disabled={busy}
-                      onClick={() => edit({ kind: 'action' }, thisMonth)}
-                    >
-                      {t('添加本月行动')}
+            );
+          })}
+        </nav>
+
+        <div className={`folder-sheet${section === 'ledger' ? ' is-first-tab' : ''}`}>
+          <div className="folder-pane" key={section}>
+            {section === 'ledger' ? (
+              <LedgerView
+                state={state}
+                actionGoals={actionGoals}
+                month={month}
+                thisMonth={thisMonth}
+                today={today}
+                years={years}
+                scopeAllYear={scopeAllYear}
+                busy={!loaded || busy}
+                returnKey={ledgerReturnKey}
+                onClearReturnKey={() => setLedgerReturnKey(null)}
+                onChangeMonth={setMonth}
+                onChangeScopeAllYear={setScopeAllYear}
+                onToggle={(id, done) => mutate({ op: 'action.complete', data: { id, done } })}
+                onLog={(actionId, amount, date, id, requestKey) => {
+                  setToday(localDate());
+                  return mutate({
+                    op: 'action.log',
+                    data: id
+                      ? { id, actionId, date, amount }
+                      : { actionId, date, amount, requestKey: requestKey ?? crypto.randomUUID() },
+                  });
+                }}
+                onOpen={openDetail}
+                onEdit={edit}
+                onJumpToWorkflow={jumpToWorkflowFromLedger}
+              />
+            ) : section === 'flow' ? (
+              <CausalFlowView
+                state={state}
+                actionGoals={actionGoals}
+                month={month}
+                thisMonth={thisMonth}
+                years={years}
+                scopeAllYear={scopeAllYear}
+                busy={!loaded || busy}
+                onChangeMonth={setMonth}
+                onChangeScopeAllYear={setScopeAllYear}
+                onToggle={(id, done) => mutate({ op: 'action.complete', data: { id, done } })}
+                onOpen={openDetail}
+                onEdit={edit}
+              />
+            ) : section === 'workflow' ? (
+              <section className="sheet-workflow">
+                {workflowFocusKey && (
+                  <div className="sheet-return-bar">
+                    <button type="button" className="outline" onClick={returnToLedgerFromWorkflow}>
+                      ← {t('返回账本')}
                     </button>
-                  </header>
-                  {renderFocusActions(currentActions.filter((action) => !action.done))}
-                  {completed.length > 0 && (
-                    <details className="focus-completed">
-                      <summary>{t('已完成（{count}）', { count: completed.length })}</summary>
-                      {renderFocusActions(completed)}
-                    </details>
-                  )}
-                </section>
-              )}
-              <section className="summary" aria-label={t('规划概览')}>
-                <div>
-                  <span>{t('正在规划的目标')}</span>
-                  <strong>
-                    {state.goals.length.toString().padStart(2, '0')}
-                    {locale === 'zh-Hans' && <small>个</small>}
-                  </strong>
-                </div>
-                <div>
-                  <span>{t('已完成的具体行动')}</span>
-                  <strong>
-                    {state.actions.filter((a) => a.done).length}
-                    <small>
-                      / {state.actions.length}
-                      {locale === 'zh-Hans' && ' 项'}
-                    </small>
-                  </strong>
-                </div>
-                <div>
-                  <span>{t('等待中的外部条件')}</span>
-                  <strong>
-                    {state.conditions
-                      .filter((c) => c.status === 'waiting')
-                      .length.toString()
-                      .padStart(2, '0')}
-                    {locale === 'zh-Hans' && <small>项</small>}
-                  </strong>
-                </div>
-              </section>
-              <div className="workspace">
-                <section className="timeline">
-                  <div className="section-heading">
-                    <div>
-                      <h2>
-                        {t('时间轴')} {locale === 'zh-Hans' && <span>Timeline</span>}
-                      </h2>
-                    </div>
-                    <div className="switch" aria-label={t('时间轴视图')}>
-                      <button aria-pressed={view === 'year'} onClick={() => setView('year')}>
-                        {t('年度')}
-                      </button>
-                      <button aria-pressed={view === 'month'} onClick={() => setView('month')}>
-                        {t('月度')}
-                      </button>
-                    </div>
                   </div>
-                  <div className="timeline-toolbar">
+                )}
+                <Workflow
+                  state={state}
+                  busy={busy}
+                  focusKey={workflowFocusKey}
+                  onDependency={changeDependency}
+                  onOpen={openDetail}
+                />
+              </section>
+            ) : section === 'timeline' ? (
+              <div className="sheet-pad">
+                {view === 'year' && loaded && (
+                  <section className="month-focus" aria-labelledby="focus-heading">
+                    <header className="focus-heading">
+                      <div>
+                        <p>{monthText(locale, thisMonth, 'heading')}</p>
+                        <h2 id="focus-heading">{t('本月行动')}</h2>
+                      </div>
+                      <button
+                        className="outline"
+                        disabled={busy}
+                        onClick={() => edit({ kind: 'action' }, thisMonth)}
+                      >
+                        {t('添加本月行动')}
+                      </button>
+                    </header>
+                    {renderFocusActions(currentActions.filter((action) => !action.done))}
+                    {completed.length > 0 && (
+                      <details className="focus-completed">
+                        <summary>{t('已完成（{count}）', { count: completed.length })}</summary>
+                        {renderFocusActions(completed)}
+                      </details>
+                    )}
+                  </section>
+                )}
+
+                <section className="timeline">
+                  <div className="timeline-header">
                     <div className="year-picker">
                       <button
-                        aria-label={view === 'year' ? t('上一年') : t('上个月')}
-                        disabled={view === 'year' ? year <= 1900 : month === '1900-01'}
+                        type="button"
                         onClick={() => stepPeriod(-1)}
+                        aria-label={view === 'year' ? t('上一年') : t('上个月')}
                       >
                         ‹
                       </button>
                       <select
                         aria-label={t('年份')}
                         value={year}
-                        onChange={(e) => {
-                          setMonth(`${e.target.value}-${month.slice(5)}`);
-                        }}
+                        onChange={(e) => setMonth(`${e.target.value}-${month.slice(5)}`)}
                       >
                         {years.map((y) => (
-                          <option key={y}>{y}</option>
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
                         ))}
                       </select>
                       <button
-                        aria-label={view === 'year' ? t('下一年') : t('下个月')}
-                        disabled={view === 'year' ? year >= 9999 : month === '9999-12'}
+                        type="button"
                         onClick={() => stepPeriod(1)}
+                        aria-label={view === 'year' ? t('下一年') : t('下个月')}
                       >
                         ›
                       </button>
                     </div>
-                    <button
-                      className="outline"
-                      disabled={!loaded || busy}
-                      onClick={() => edit({ kind: 'group' })}
-                    >
-                      {t('＋ 添加任务组')}
-                    </button>
-                    <button
-                      className="text-button"
-                      disabled={!loaded || busy}
-                      onClick={() => edit({ kind: 'action' })}
-                    >
-                      {t('添加行动')}
-                    </button>
+
+                    <div className="timeline-header-right">
+                      <button
+                        type="button"
+                        className="outline"
+                        disabled={busy}
+                        onClick={() => edit({ kind: 'group' })}
+                      >
+                        {t('＋ 添加任务组')}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => edit({ kind: 'action' })}
+                      >
+                        {t('添加行动')}
+                      </button>
+                      <div className="switch" aria-label={t('时间轴视图')}>
+                        <button
+                          type="button"
+                          aria-pressed={view === 'year'}
+                          onClick={() => setView('year')}
+                        >
+                          {t('年度')}
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={view === 'month'}
+                          onClick={() => setView('month')}
+                        >
+                          {t('月度')}
+                        </button>
+                      </div>
+                    </div>
                   </div>
+
                   {view === 'year' ? (
                     <div className="month-grid">
-                      {Array.from({ length: 12 }, (_, i) => {
-                        const m = `${year}-${String(i + 1).padStart(2, '0')}`;
+                      {Array.from({ length: 12 }, (_, index) => {
+                        const m = `${year}-${String(index + 1).padStart(2, '0')}`;
                         const items = inMonth(m);
-                        const separateActions = items.actions.filter(
-                          (a) => !inScheduledGroup(a.groupId, m),
-                        );
-                        const count =
+                        const active =
                           items.goals.length +
-                          items.groups.length +
-                          items.conditions.length +
-                          separateActions.length;
+                            items.groups.length +
+                            items.actions.length +
+                            items.conditions.length >
+                          0;
                         return (
                           <article
                             key={m}
-                            className={`month-tile${m === thisMonth ? ' current' : ''}${count ? '' : ' empty'}`}
+                            className={`month-tile${m === thisMonth ? ' current' : ''}${active ? '' : ' empty'}`}
                           >
                             <button
+                              type="button"
                               className="month-open"
                               aria-label={`${t('查看')} ${monthText(locale, m)}`}
                               onClick={() => {
@@ -841,70 +922,78 @@ function App() {
                             >
                               <div className="month-top">
                                 <strong>
-                                  {locale === 'en' ? (
-                                    monthText(locale, m, 'tile')
-                                  ) : (
-                                    <>
-                                      {String(i + 1).padStart(2, '0')}
-                                      <small>月</small>
-                                    </>
-                                  )}
+                                  {locale === 'en'
+                                    ? monthText(locale, m, 'tile')
+                                    : String(index + 1).padStart(2, '0')}
+                                  {locale === 'zh-Hans' && <small>月</small>}
                                 </strong>
                                 {m === thisMonth && <span>{t('本月')}</span>}
                               </div>
-                              {!count && <span className="muted">{t('无')}</span>}
+                              {!active && (
+                                <div className="month-events">
+                                  <p className="muted">{t('无')}</p>
+                                </div>
+                              )}
                             </button>
-                            {count > 0 && (
-                              <div className="month-events">
-                                {separateActions.slice(0, 2).map((a) => (
-                                  <p key={`action-${a.id}`}>
-                                    <button
-                                      className="object-title"
-                                      onClick={() => openDetail('action', a.id)}
-                                    >
-                                      <span className="event-dot task" />
-                                      {a.title}
-                                    </button>
-                                  </p>
-                                ))}
-                                {items.goals.slice(0, 2).map((g) => (
-                                  <p key={g.id}>
-                                    <button
-                                      className="object-title"
-                                      onClick={() => openDetail('goal', g.id)}
-                                    >
-                                      <span className="event-dot goal" />
-                                      {g.title}
-                                    </button>
-                                  </p>
-                                ))}
-                                {items.conditions.slice(0, 1).map((c) => (
-                                  <p key={c.id}>
-                                    <button
-                                      className="object-title"
-                                      onClick={() => openDetail('condition', c.id)}
-                                    >
-                                      <span className="event-dot waiting" />
-                                      {c.title}
-                                    </button>
-                                  </p>
-                                ))}
-                              </div>
-                            )}
-                            {items.groups.length > 0 && (
-                              <div className="year-groups">
-                                {renderGroups(items.groups, state.actions, 'year', m)}
-                              </div>
+                            {active && (
+                              <>
+                                <div className="month-events">
+                                  {items.goals.map((g) => (
+                                    <p key={`g${g.id}`}>
+                                      <button
+                                        type="button"
+                                        className="object-title"
+                                        onClick={() => openDetail('goal', g.id)}
+                                      >
+                                        <i className="event-dot goal" />
+                                        {g.title}
+                                      </button>
+                                    </p>
+                                  ))}
+                                  {items.conditions.map((c) => (
+                                    <p key={`c${c.id}`}>
+                                      <button
+                                        type="button"
+                                        className="object-title"
+                                        onClick={() => openDetail('condition', c.id)}
+                                      >
+                                        <i className="event-dot waiting" />
+                                        {c.title}
+                                      </button>
+                                    </p>
+                                  ))}
+                                  {items.actions
+                                    .filter((a) => !inScheduledGroup(a.groupId, m))
+                                    .map((a) => (
+                                      <p key={`a${a.id}`}>
+                                        <button
+                                          type="button"
+                                          className="object-title"
+                                          onClick={() => openDetail('action', a.id)}
+                                        >
+                                          <i className="event-dot task" />
+                                          {a.title}
+                                        </button>
+                                      </p>
+                                    ))}
+                                </div>
+                                {items.groups.length > 0 && (
+                                  <div className="year-groups">
+                                    {renderGroups(items.groups, state.actions, 'year', m)}
+                                  </div>
+                                )}
+                              </>
                             )}
                             <footer>
-                              {actionCount(t, items.actions.length)} <span>{t('查看 →')}</span>
+                              <span>{actionCount(t, items.actions.length)}</span>
+                              <span>{t('查看 →')}</span>
                             </footer>
                           </article>
                         );
                       })}
                     </div>
                   ) : (
-                    <div className="month-detail">
+                    <section className="month-detail">
                       <div className="month-selector">
                         <h3>{monthText(locale, month, 'heading')}</h3>
                         <select
@@ -912,23 +1001,23 @@ function App() {
                           value={month.slice(5)}
                           onChange={(e) => setMonth(`${year}-${e.target.value}`)}
                         >
-                          {Array.from({ length: 12 }, (_, i) => (
-                            <option key={i} value={String(i + 1).padStart(2, '0')}>
-                              {monthText(
-                                locale,
-                                `${year}-${String(i + 1).padStart(2, '0')}`,
-                                'month',
-                              )}
-                            </option>
-                          ))}
+                          {Array.from({ length: 12 }, (_, i) => {
+                            const value = String(i + 1).padStart(2, '0');
+                            return (
+                              <option key={value} value={value}>
+                                {monthText(locale, `${year}-${value}`, 'month')}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                       {selected.goals.map((g) => (
                         <div className="scheduled-goal" key={g.id}>
-                          <span className="event-dot goal" />
+                          <i className="event-dot goal" />
                           <div>
                             <strong>
                               <button
+                                type="button"
                                 className="object-title"
                                 onClick={() => openDetail('goal', g.id)}
                               >
@@ -938,6 +1027,7 @@ function App() {
                             {g.purpose && <p>{g.purpose}</p>}
                           </div>
                           <button
+                            type="button"
                             className="text-button"
                             disabled={busy}
                             onClick={() => edit({ kind: 'goal', entity: g })}
@@ -949,15 +1039,28 @@ function App() {
                       {renderGroups(selected.groups, state.actions, 'month', month)}
                       {selected.actions
                         .filter((a) => !inScheduledGroup(a.groupId, month))
-                        .map((a) => renderAction(a))}
+                        .map((action) => renderAction(action))}
                       {selected.conditions.map(renderCondition)}
                       {!selected.goals.length &&
                         !selected.groups.length &&
                         !selected.actions.length &&
-                        !selected.conditions.length && <p className="empty-month">{t('无')}</p>}
-                    </div>
+                        !selected.conditions.length && (
+                          <div className="empty-month">
+                            <p>{t('无')}</p>
+                            <button
+                              type="button"
+                              className="outline"
+                              disabled={busy}
+                              onClick={() => edit({ kind: 'action' })}
+                            >
+                              {t('添加行动')}
+                            </button>
+                          </div>
+                        )}
+                    </section>
                   )}
-                  <p className="timeline-legend">
+
+                  <div className="timeline-legend">
                     <span>
                       <i className="event-dot goal" />
                       {t('目标')}
@@ -970,104 +1073,57 @@ function App() {
                       <i className="event-dot waiting" />
                       {t('等待条件')}
                     </span>
-                  </p>
-                </section>
-                <aside className="goals-panel">
-                  <div className="section-heading">
-                    <div>
-                      <h2>{t('目标栏目')}</h2>
-                    </div>
-                    <span className="number-badge">{state.goals.length}</span>
                   </div>
-                  {!state.goals.length && (
-                    <div className="empty-goals">
-                      <span>◎</span>
-                      <button
-                        className="outline"
-                        disabled={!loaded || busy}
-                        onClick={() => edit({ kind: 'goal' })}
-                      >
-                        {t('创建第一个目标')}
-                      </button>
-                    </div>
-                  )}
-                  {state.goals.map(renderGoal)}
-                </aside>
+                </section>
               </div>
-            </>
-          ) : section === 'ledger' ? (
-            <LedgerView
-              state={state}
-              actionGoals={actionGoals}
-              month={month}
-              thisMonth={thisMonth}
-              today={today}
-              years={years}
-              busy={!loaded || busy}
-              returnKey={ledgerReturnKey}
-              onClearReturnKey={() => setLedgerReturnKey(null)}
-              onChangeMonth={setMonth}
-              onToggle={(id, done) => mutate({ op: 'action.complete', data: { id, done } })}
-              onLog={(actionId, amount, date, id, requestKey) => {
-                setToday(localDate());
-                return mutate({
-                  op: 'action.log',
-                  data: id
-                    ? { id, actionId, date, amount }
-                    : { actionId, date, amount, requestKey: requestKey ?? crypto.randomUUID() },
-                });
-              }}
-              onOpen={openDetail}
-              onEdit={edit}
-              onJumpToWorkflow={jumpToWorkflowFromLedger}
-            />
-          ) : section === 'groups' ? (
-            <GroupsView
-              category={route.category}
-              onOpen={openDetail}
-              onDependency={changeDependency}
-              state={state}
-              groupId={route.groupId}
-              details={route.details}
-              busy={!loaded || busy}
-              renderAction={renderAction}
-              onEdit={(g) => edit({ kind: 'group', entity: g })}
-              onCreate={(kind, parent) => {
-                if (parent && kind === 'group') edit({ kind, parentId: parent.id }, parent.month);
-                else if (parent && kind === 'action') edit({ kind, groupId: parent.id }, '');
-                else edit({ kind });
-              }}
-            />
-          ) : section === 'goals' ? (
-            <GoalsView
-              state={state}
-              renderGoal={renderGoal}
-              busy={!loaded || busy}
-              onCreate={() => edit({ kind: 'goal' })}
-            />
-          ) : (
-            <section>
-              <div className="section-heading">
-                <h2>
-                  {t('图示')} {locale === 'zh-Hans' && <span>Workflow</span>}
-                </h2>
-                {workflowFocusKey && (
-                  <button type="button" className="outline" onClick={returnToLedgerFromWorkflow}>
-                    ← {t('返回账本')}
-                  </button>
+            ) : (
+              <div className="sheet-pad">
+                <div className="archive-subnav" role="navigation" aria-label={t('档案库')}>
+                  <a href="#goals" aria-current={route.archiveTab === 'goals' ? 'page' : undefined}>
+                    {t('目标总览')}
+                  </a>
+                  <a
+                    href="#groups"
+                    aria-current={route.archiveTab === 'groups' ? 'page' : undefined}
+                  >
+                    {t('对象管理')}
+                  </a>
+                </div>
+                {route.archiveTab === 'goals' ? (
+                  <GoalsView
+                    state={state}
+                    renderGoal={renderGoal}
+                    busy={!loaded || busy}
+                    onCreate={() => edit({ kind: 'goal' })}
+                  />
+                ) : (
+                  <GroupsView
+                    category={route.category}
+                    onOpen={openDetail}
+                    onDependency={changeDependency}
+                    state={state}
+                    groupId={route.groupId}
+                    details={route.details}
+                    busy={!loaded || busy}
+                    renderAction={renderAction}
+                    onEdit={(g) => edit({ kind: 'group', entity: g })}
+                    onCreate={(kind, parent) => {
+                      if (parent && kind === 'group') {
+                        edit({ kind, parentId: parent.id }, parent.month);
+                      } else if (parent && kind === 'action') {
+                        edit({ kind, groupId: parent.id }, '');
+                      } else {
+                        edit({ kind });
+                      }
+                    }}
+                  />
                 )}
               </div>
-              <Workflow
-                state={state}
-                busy={busy}
-                focusKey={workflowFocusKey}
-                onDependency={changeDependency}
-                onOpen={openDetail}
-              />
-            </section>
-          )}
+            )}
+          </div>
         </div>
       </main>
+
       {detail && (
         <ObjectDetail
           selection={detail}
@@ -1091,6 +1147,7 @@ function App() {
     </div>
   );
 }
+
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <LanguageProvider>

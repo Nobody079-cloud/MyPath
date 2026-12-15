@@ -36,17 +36,13 @@ test('goal cards open details while their disclosure, related objects and edit c
   });
   const card = page.getByTestId(`goal-${goal}`);
   const dialog = page.getByRole('dialog');
-  await page.goto('/#timeline');
+  await page.goto('/#goals');
   // The padding belongs to the card's detail target as well as its title.
   await card.click({ position: { x: 5, y: 5 } });
   await expect(dialog).toHaveAccessibleName(goalName);
   await expect(dialog).toContainText('组会前和导师核对复测安排');
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
 
-  await page
-    .getByRole('navigation', { name: '我的规划' })
-    .getByRole('button', { name: '目标', exact: true })
-    .click();
   await expect(page.getByRole('group', { name: '目标状态' })).toBeVisible();
   const goalTitle = card.getByRole('button', { name: goalName, exact: true });
   await goalTitle.press('Enter');
