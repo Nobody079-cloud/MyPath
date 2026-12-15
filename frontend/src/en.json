@@ -322,5 +322,10 @@
   "关系图": "Diagram",
   "目标总览": "Goals overview",
   "切换深色": "Switch to dark mode",
-  "切换浅色": "Switch to light mode"
+  "切换浅色": "Switch to light mode",
+  "本月尚无安排": "Nothing scheduled this month.",
+  "本年尚无安排": "Nothing scheduled this year.",
+  "当前筛选下暂无记录": "No entries match this filter.",
+  "清除筛选": "Clear filter",
+  "为 {period} 添加行动": "Add action for {period}"
 }

@@ -17,6 +17,7 @@ interface LedgerViewProps {
   today: string;
   years: number[];
   scopeAllYear: boolean;
+  loaded: boolean;
   busy: boolean;
   returnKey: string | null;
   onClearReturnKey: () => void;
@@ -49,6 +50,7 @@ export function LedgerView({
   today,
   years,
   scopeAllYear,
+  loaded,
   busy,
   returnKey,
   onClearReturnKey,
@@ -74,6 +76,7 @@ export function LedgerView({
   const holdTimer = useRef<number | null>(null);
   const previewTriggered = useRef(false);
   const containerRef = useRef<HTMLElement>(null);
+  const handledReturnKey = useRef<string | null>(null);
 
   const year = Number(month.slice(0, 4));
   const selectedPeriod = scopeAllYear ? null : month;
@@ -94,9 +97,15 @@ export function LedgerView({
     };
   }, []);
 
-  // Expand ancestors and scroll to returned row when jumping back from Workflow
+  // Expand ancestors and scroll to returned row once per returnKey without locking month switching
   useEffect(() => {
-    if (!returnKey) return;
+    if (!returnKey) {
+      handledReturnKey.current = null;
+      return;
+    }
+    if (handledReturnKey.current === returnKey) return;
+    handledReturnKey.current = returnKey;
+
     const match = /^(action|group|condition|goal)-(\d+)$/.exec(returnKey);
     if (match) {
       const [, kind, rawId] = match;
@@ -148,20 +157,7 @@ export function LedgerView({
       if (kind !== 'goal') setCategory('all');
     }
     setFlashKey(returnKey);
-    const scrollTimer = window.setTimeout(() => {
-      const row = containerRef.current?.querySelector(`[data-ledger-key="${returnKey}"]`);
-      if (row instanceof HTMLElement) {
-        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }
-    }, 60);
-    const clearTimer = window.setTimeout(() => {
-      setFlashKey(null);
-      onClearReturnKey();
-    }, 1800);
-    return () => {
-      window.clearTimeout(scrollTimer);
-      window.clearTimeout(clearTimer);
-    };
+    onClearReturnKey();
   }, [
     returnKey,
     state,
@@ -171,6 +167,23 @@ export function LedgerView({
     onChangeScopeAllYear,
     onClearReturnKey,
   ]);
+
+  useEffect(() => {
+    if (!flashKey) return;
+    const scrollTimer = window.setTimeout(() => {
+      const row = containerRef.current?.querySelector(`[data-ledger-key="${flashKey}"]`);
+      if (row instanceof HTMLElement) {
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, 60);
+    const clearTimer = window.setTimeout(() => {
+      setFlashKey(null);
+    }, 1800);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [flashKey]);
 
   const matchesPeriod = (m: string) =>
     selectedPeriod ? m === selectedPeriod : m.startsWith(`${year}-`);
@@ -830,7 +843,30 @@ export function LedgerView({
   const totalVisible =
     visibleGroups.length + visibleActions.length + visibleConditions.length + visibleGoals.length;
 
+  const hasAnyInPeriod = useMemo(() => {
+    const inScope = (m: string) =>
+      selectedPeriod ? m === selectedPeriod : m.startsWith(`${year}-`);
+    return (
+      state.goals.some((g) => inScope(g.month)) ||
+      state.groups.some((g) => inScope(g.month)) ||
+      state.actions.some((a) => inScope(a.scheduledMonth)) ||
+      state.conditions.some((c) => inScope(c.month))
+    );
+  }, [state, selectedPeriod, year]);
+
+  const hasAnyInYear = useMemo(() => {
+    const prefix = `${year}-`;
+    return (
+      state.goals.some((g) => g.month.startsWith(prefix)) ||
+      state.groups.some((g) => g.month.startsWith(prefix)) ||
+      state.actions.some((a) => a.scheduledMonth.startsWith(prefix)) ||
+      state.conditions.some((c) => c.month.startsWith(prefix))
+    );
+  }, [state, year]);
+
   const activeFilterGoal = filterGoalId !== null ? goalById.get(filterGoalId) : undefined;
+  const periodLabel = scopeAllYear ? String(year) : monthText(locale, month, 'month');
+  const trulyEmptyPeriod = loaded && !hasAnyInPeriod;
 
   return (
     <section className="ledger-sheet" aria-label={t('规划账本')} ref={containerRef}>
@@ -845,126 +881,157 @@ export function LedgerView({
         onChangeScopeAllYear={onChangeScopeAllYear}
       />
 
-      {stripGoals.length > 0 && (
-        <div className="ledger-goals" aria-label={t('目标栏目')}>
-          {stripGoals.map((goal) => {
-            const delta = previewDeltaByGoal.get(goal.id);
-            const shownPercent = delta ? delta.after : goal.percent;
-            const shownCompleted = delta ? delta.afterCompleted : goal.completed;
-            const waiting = waitingConditionsByGoal.get(goal.id) ?? [];
-            const isSelected = filterGoalId === goal.id;
-            const isDim =
-              (filterGoalId !== null && filterGoalId !== goal.id) ||
-              (preview !== null && !delta && !shakenConditionGoalIds.has(goal.id));
-            const isPulse = delta !== undefined;
-            const isShake = shakenConditionGoalIds.has(goal.id);
+      <div className={`ledger-body${stripGoals.length > 0 ? ' has-goals' : ''}`}>
+        <div className="ledger-primary">
+          {!trulyEmptyPeriod && (
+            <div className="ledger-subbar">
+              <div className="ledger-cats" role="group" aria-label={t('对象类型')}>
+                {(
+                  [
+                    ['all', '全部'],
+                    ['action', '行动'],
+                    ['group', '任务组'],
+                    ['condition', '等待条件'],
+                    ['goal', '目标'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    type="button"
+                    key={id}
+                    className="ledger-cat"
+                    aria-pressed={category === id}
+                    onClick={() => setCategory(id)}
+                  >
+                    {t(label)}
+                  </button>
+                ))}
+              </div>
 
-            return (
-              <button
-                type="button"
-                key={goal.id}
-                className={`ledger-goal${isSelected ? ' is-selected' : ''}${isDim ? ' is-dim' : ''}${isPulse ? ' is-pulse' : ''}`}
-                aria-pressed={isSelected}
-                onClick={() => setFilterGoalId((cur) => (cur === goal.id ? null : goal.id))}
-              >
-                <div className="ledger-goal-head">
-                  <span className="ledger-goal-num">{formatPercent(shownPercent)}</span>
-                  <time className="ledger-goal-date" dateTime={goal.month}>
-                    {monthText(locale, goal.month)}
-                  </time>
-                </div>
-                <span className="ledger-goal-title">{goal.title}</span>
-                <div className="ledger-goal-rail">
-                  <div
-                    className="ledger-goal-fill"
-                    style={{
-                      transform: `scaleX(${Math.max(0, Math.min(1, (shownPercent ?? 0) / 100))})`,
-                    }}
-                  />
-                </div>
-                <div className="ledger-goal-foot">
-                  <span>
-                    {shownCompleted}/{goal.total}
-                  </span>
-                  {waiting.length > 0 && (
-                    <span className={`ledger-wait-signal${isShake ? ' is-shake' : ''}`}>
-                      {t('待确认')}
-                    </span>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="ledger-subbar">
-        <div className="ledger-cats" role="group" aria-label={t('对象类型')}>
-          {(
-            [
-              ['all', '全部'],
-              ['action', '行动'],
-              ['group', '任务组'],
-              ['condition', '等待条件'],
-              ['goal', '目标'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              type="button"
-              key={id}
-              className="ledger-cat"
-              aria-pressed={category === id}
-              onClick={() => setCategory(id)}
-            >
-              {t(label)}
-            </button>
-          ))}
-        </div>
-
-        <div className="ledger-subbar-tools">
-          {activeFilterGoal && (
-            <button
-              type="button"
-              className="ledger-filter-chip"
-              onClick={() => setFilterGoalId(null)}
-            >
-              {activeFilterGoal.title} ×
-            </button>
-          )}
-          <button
-            type="button"
-            className="outline"
-            disabled={busy}
-            onClick={() => onEdit({ kind: 'action' }, month)}
-          >
-            {t('添加行动')}
-          </button>
-        </div>
-      </div>
-
-      <div className="ledger-rows">
-        {visibleGroups.map(renderGroupRow)}
-        {visibleActions.map((action) => renderActionRow(action, action.groupId !== null))}
-        {visibleConditions.map(renderConditionRow)}
-        {visibleGoals.map(renderGoalRow)}
-        {totalVisible === 0 && (
-          <div className="ledger-empty">
-            <span>{t('当前范围暂无记录')}</span>
-            {activeFilterGoal ? (
-              <button type="button" className="text-button" onClick={() => setFilterGoalId(null)}>
-                {t('查看全部')}
-              </button>
-            ) : (
-              !scopeAllYear && (
+              <div className="ledger-subbar-tools">
+                {activeFilterGoal && (
+                  <button
+                    type="button"
+                    className="ledger-filter-chip"
+                    onClick={() => setFilterGoalId(null)}
+                  >
+                    {activeFilterGoal.title} ×
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="text-button"
-                  onClick={() => onChangeScopeAllYear(true)}
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => onEdit({ kind: 'action' }, month)}
                 >
-                  {t('查看全年')}
+                  {t('添加行动')}
                 </button>
-              )
-            )}
+              </div>
+            </div>
+          )}
+
+          {trulyEmptyPeriod ? (
+            <div className="ledger-empty-stage">
+              <span className="ledger-empty-stamp">{scopeAllYear ? String(year) : month}</span>
+              <p className="ledger-empty-copy">
+                {scopeAllYear ? t('本年尚无安排') : t('本月尚无安排')}
+              </p>
+              <div className="ledger-empty-actions">
+                <button
+                  type="button"
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => onEdit({ kind: 'action' }, month)}
+                >
+                  {t('为 {period} 添加行动', { period: periodLabel })}
+                </button>
+                {!scopeAllYear && hasAnyInYear && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => onChangeScopeAllYear(true)}
+                  >
+                    {t('查看全年')}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="ledger-rows">
+              {visibleGroups.map(renderGroupRow)}
+              {visibleActions.map((action) => renderActionRow(action, action.groupId !== null))}
+              {visibleConditions.map(renderConditionRow)}
+              {visibleGoals.map(renderGoalRow)}
+              {totalVisible === 0 && loaded && (
+                <div className="ledger-empty-stage">
+                  <p className="ledger-empty-copy">{t('当前筛选下暂无记录')}</p>
+                  <div className="ledger-empty-actions">
+                    <button
+                      type="button"
+                      className="outline"
+                      onClick={() => {
+                        setCategory('all');
+                        setFilterGoalId(null);
+                      }}
+                    >
+                      {t('清除筛选')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {stripGoals.length > 0 && (
+          <div className="ledger-goals" aria-label={t('目标栏目')}>
+            {stripGoals.map((goal) => {
+              const delta = previewDeltaByGoal.get(goal.id);
+              const shownPercent = delta ? delta.after : goal.percent;
+              const shownCompleted = delta ? delta.afterCompleted : goal.completed;
+              const waiting = waitingConditionsByGoal.get(goal.id) ?? [];
+              const isSelected = filterGoalId === goal.id;
+              const isDim =
+                (filterGoalId !== null && filterGoalId !== goal.id) ||
+                (preview !== null && !delta && !shakenConditionGoalIds.has(goal.id));
+              const isPulse = delta !== undefined;
+              const isShake = shakenConditionGoalIds.has(goal.id);
+
+              return (
+                <button
+                  type="button"
+                  key={goal.id}
+                  className={`ledger-goal${isSelected ? ' is-selected' : ''}${isDim ? ' is-dim' : ''}${isPulse ? ' is-pulse' : ''}`}
+                  aria-pressed={isSelected}
+                  onClick={() => setFilterGoalId((cur) => (cur === goal.id ? null : goal.id))}
+                >
+                  <div className="ledger-goal-head">
+                    <span className="ledger-goal-num">{formatPercent(shownPercent)}</span>
+                    <time className="ledger-goal-date" dateTime={goal.month}>
+                      {monthText(locale, goal.month)}
+                    </time>
+                  </div>
+                  <span className="ledger-goal-title">{goal.title}</span>
+                  <div className="ledger-goal-rail">
+                    <div
+                      className="ledger-goal-fill"
+                      style={{
+                        transform: `scaleX(${Math.max(0, Math.min(1, (shownPercent ?? 0) / 100))})`,
+                      }}
+                    />
+                  </div>
+                  <div className="ledger-goal-foot">
+                    <span>
+                      {shownCompleted}/{goal.total}
+                    </span>
+                    {waiting.length > 0 && (
+                      <span className={`ledger-wait-signal${isShake ? ' is-shake' : ''}`}>
+                        {t('待确认')}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

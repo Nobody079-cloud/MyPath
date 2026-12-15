@@ -711,7 +711,7 @@ function App() {
         </div>
       )}
 
-      <main className="folder-binder">
+      <main className="folder-binder" data-section={section}>
         <nav className="folder-tabs" aria-label={t('我的规划')}>
           {dossiers.map((tab) => {
             const active = section === tab.id;
@@ -751,6 +751,7 @@ function App() {
                 today={today}
                 years={years}
                 scopeAllYear={scopeAllYear}
+                loaded={loaded}
                 busy={!loaded || busy}
                 returnKey={ledgerReturnKey}
                 onClearReturnKey={() => setLedgerReturnKey(null)}
@@ -778,6 +779,7 @@ function App() {
                 thisMonth={thisMonth}
                 years={years}
                 scopeAllYear={scopeAllYear}
+                loaded={loaded}
                 busy={!loaded || busy}
                 onChangeMonth={setMonth}
                 onChangeScopeAllYear={setScopeAllYear}

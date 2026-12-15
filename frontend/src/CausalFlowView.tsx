@@ -14,6 +14,7 @@ interface CausalFlowViewProps {
   thisMonth: string;
   years: number[];
   scopeAllYear: boolean;
+  loaded: boolean;
   busy: boolean;
   onChangeMonth: (month: string) => void;
   onChangeScopeAllYear: (allYear: boolean) => void;
@@ -43,6 +44,7 @@ export function CausalFlowView({
   thisMonth,
   years,
   scopeAllYear,
+  loaded,
   busy,
   onChangeMonth,
   onChangeScopeAllYear,
@@ -177,11 +179,12 @@ export function CausalFlowView({
     if (!stage) return;
 
     const measure = () => {
-      const host = stage.getBoundingClientRect();
-      if (host.width < 600) {
+      const svg = stage.querySelector<SVGSVGElement>('svg.causal-svg');
+      if (!svg || getComputedStyle(svg).display === 'none') {
         setEdges([]);
         return;
       }
+      const host = stage.getBoundingClientRect();
       const next: CurveEdge[] = [];
       for (const edge of logicalEdges) {
         const fromEl = stage.querySelector<HTMLElement>(`[data-flow-key="${edge.from}"]`);
@@ -207,6 +210,15 @@ export function CausalFlowView({
   }, [logicalEdges, state, month, scopeAllYear]);
 
   const totalCount = flowActions.length + flowGoals.length + flowConditions.length;
+  const hasAnyInYear = useMemo(() => {
+    const prefix = `${year}-`;
+    return (
+      state.goals.some((g) => g.month.startsWith(prefix)) ||
+      state.actions.some((a) => a.scheduledMonth.startsWith(prefix)) ||
+      state.conditions.some((c) => c.month.startsWith(prefix))
+    );
+  }, [state, year]);
+  const periodLabel = scopeAllYear ? String(year) : monthText(locale, month, 'month');
 
   return (
     <section className="causal-view" aria-label={t('因果流')}>
@@ -221,213 +233,241 @@ export function CausalFlowView({
         onChangeScopeAllYear={onChangeScopeAllYear}
       />
 
-      <div className="causal-stage-wrap">
-        <div className="causal-stage" ref={stageRef} onMouseLeave={() => setFocusKey(null)}>
-          <svg className="causal-svg" aria-hidden="true">
-            {edges.map((edge) => {
-              const isLit = litKeys !== null && litKeys.has(edge.from) && litKeys.has(edge.to);
-              const isDim = litKeys !== null && !isLit;
-              return (
-                <path
-                  key={edge.id}
-                  d={edge.d}
-                  className={`causal-edge${edge.kind === 'wait' ? ' is-wait' : edge.kind === 'prep' ? ' is-prep' : ''}${isLit ? ' is-lit' : ''}${isDim ? ' is-dim' : ''}`}
-                />
-              );
-            })}
-          </svg>
-
-          <div className="causal-col">
-            <div className="causal-col-head">
-              <span>{t('行动')}</span>
-              <span>{flowActions.length}</span>
-            </div>
-            {flowActions.map((action) => {
-              const key = `action-${action.id}`;
-              const group = action.groupId !== null ? groupById.get(action.groupId) : undefined;
-              const isDim = litKeys !== null && !litKeys.has(key);
-              const isFocus = focusKey === key;
-              return (
-                <div
-                  key={key}
-                  data-flow-key={key}
-                  className={`causal-action${action.done ? ' is-done' : ''}${isDim ? ' is-dim' : ''}${isFocus ? ' is-focus' : ''}`}
-                  onMouseEnter={() => setFocusKey(key)}
-                >
-                  {action.targetAmount === null ? (
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={action.done}
-                      aria-label={action.title}
-                      className={`ledger-chk${action.done ? ' is-done' : ''}`}
-                      disabled={busy}
-                      onClick={() => void onToggle(action.id, !action.done)}
-                    >
-                      {action.done ? '✓' : ''}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className={`ledger-chk${action.done ? ' is-done' : ''}`}
-                      aria-label={t('查看{name}详情', { name: action.title })}
-                      onClick={() => onOpen('action', action.id)}
-                    >
-                      {action.done ? '✓' : '◔'}
-                    </button>
-                  )}
-                  <div className="causal-action-main">
-                    <button
-                      type="button"
-                      className="causal-action-title"
-                      onClick={() => onOpen('action', action.id)}
-                    >
-                      {action.title}
-                    </button>
-                    {group && <span className="causal-action-sub">{group.title}</span>}
-                  </div>
-                  <span className="causal-action-badge">
-                    {action.targetAmount !== null
-                      ? `${action.totalAmount}/${action.targetAmount}${action.unit ? ` ${action.unit}` : ''}`
-                      : monthText(locale, action.scheduledMonth)}
-                  </span>
-                </div>
-              );
-            })}
-            {flowActions.length === 0 && (
-              <p className="causal-col-empty">{t('当前范围暂无记录')}</p>
-            )}
-          </div>
-
-          <div className="causal-spacer" aria-hidden="true" />
-
-          <div className="causal-col">
-            <div className="causal-col-head">
-              <span>{t('目标栏目')}</span>
-              <span>{flowGoals.length}</span>
-            </div>
-            {flowGoals.map((goal) => {
-              const key = `goal-${goal.id}`;
-              const isDim = litKeys !== null && !litKeys.has(key);
-              const isFocus = focusKey === key;
-              const hasWaiting = state.conditions.some(
-                (c) => c.goalId === goal.id && c.status === 'waiting',
-              );
-              return (
-                <div
-                  key={key}
-                  data-flow-key={key}
-                  className={`causal-goal${isDim ? ' is-dim' : ''}${isFocus ? ' is-focus' : ''}`}
-                  onMouseEnter={() => setFocusKey(key)}
-                >
-                  <div className="causal-goal-top">
-                    <span className="causal-goal-pct">{formatPercent(goal.percent)}</span>
-                    <time className="causal-goal-date" dateTime={goal.month}>
-                      {monthText(locale, goal.month)}
-                    </time>
-                  </div>
-                  <button
-                    type="button"
-                    className="causal-goal-title"
-                    onClick={() => onOpen('goal', goal.id)}
-                  >
-                    {goal.title}
-                  </button>
-                  <div className="causal-goal-rail">
-                    <div
-                      className="causal-goal-fill"
-                      style={{
-                        transform: `scaleX(${Math.max(0, Math.min(1, (goal.percent ?? 0) / 100))})`,
-                      }}
-                    />
-                  </div>
-                  <div className="causal-goal-foot">
-                    <span>
-                      {goal.completed}/{goal.total}
-                    </span>
-                    {hasWaiting && <span className="ledger-wait-signal">{t('待确认')}</span>}
-                  </div>
-                </div>
-              );
-            })}
-            {flowGoals.length === 0 && <p className="causal-col-empty">{t('暂无目标')}</p>}
-          </div>
-
-          <div className="causal-spacer" aria-hidden="true" />
-
-          <div className="causal-col">
-            <div className="causal-col-head">
-              <span>{t('等待条件')}</span>
-              <span>{flowConditions.length}</span>
-            </div>
-            {flowConditions.map((cond) => {
-              const key = `condition-${cond.id}`;
-              const isDim = litKeys !== null && !litKeys.has(key);
-              const targetTitle = goalById.get(cond.goalId)?.title ?? t('未知目标');
-              const prepTitle =
-                cond.preparationGoalId !== null
-                  ? goalById.get(cond.preparationGoalId)?.title
-                  : undefined;
-              const statusClass =
-                cond.status === 'met' ? ' is-met' : cond.status === 'unmet' ? ' is-unmet' : '';
-              return (
-                <div
-                  key={key}
-                  data-flow-key={key}
-                  className={`causal-gate${statusClass}${isDim ? ' is-dim' : ''}`}
-                  onMouseEnter={() => setFocusKey(key)}
-                >
-                  <div className="causal-gate-head">
-                    <button
-                      type="button"
-                      className="causal-gate-title"
-                      onClick={() => onOpen('condition', cond.id)}
-                    >
-                      {cond.title}
-                    </button>
-                    <button
-                      type="button"
-                      className={`ledger-wait-pill${statusClass}`}
-                      disabled={busy}
-                      onClick={() => onEdit({ kind: 'condition', entity: cond })}
-                    >
-                      {t(conditionLabel[cond.status])}
-                    </button>
-                  </div>
-                  <div className="causal-gate-meta">
-                    <span>
-                      {t('用于')} {targetTitle}
-                    </span>
-                    {prepTitle && (
-                      <span>
-                        {t('当前准备：')}
-                        {prepTitle}
-                      </span>
-                    )}
-                    {cond.result && <span>{cond.result}</span>}
-                  </div>
-                  <div className="causal-gate-foot">
-                    <time className="causal-goal-date" dateTime={cond.month}>
-                      {monthText(locale, cond.month)}
-                    </time>
-                    <button
-                      type="button"
-                      className="text-button"
-                      disabled={busy}
-                      onClick={() => onEdit({ kind: 'condition', entity: cond })}
-                    >
-                      {t('编辑')}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-            {flowConditions.length === 0 && (
-              <p className="causal-col-empty">{t('当前范围暂无记录')}</p>
+      {loaded && totalCount === 0 ? (
+        <div className="ledger-empty-stage">
+          <span className="ledger-empty-stamp">{scopeAllYear ? String(year) : month}</span>
+          <p className="ledger-empty-copy">
+            {scopeAllYear ? t('本年尚无安排') : t('本月尚无安排')}
+          </p>
+          <div className="ledger-empty-actions">
+            <button
+              type="button"
+              className="outline"
+              disabled={busy}
+              onClick={() => onEdit({ kind: 'action' }, month)}
+            >
+              {t('为 {period} 添加行动', { period: periodLabel })}
+            </button>
+            {!scopeAllYear && hasAnyInYear && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => onChangeScopeAllYear(true)}
+              >
+                {t('查看全年')}
+              </button>
             )}
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="causal-stage-wrap">
+          <div className="causal-stage" ref={stageRef} onMouseLeave={() => setFocusKey(null)}>
+            <svg className="causal-svg" aria-hidden="true">
+              {edges.map((edge) => {
+                const isLit = litKeys !== null && litKeys.has(edge.from) && litKeys.has(edge.to);
+                const isDim = litKeys !== null && !isLit;
+                return (
+                  <path
+                    key={edge.id}
+                    d={edge.d}
+                    className={`causal-edge${edge.kind === 'wait' ? ' is-wait' : edge.kind === 'prep' ? ' is-prep' : ''}${isLit ? ' is-lit' : ''}${isDim ? ' is-dim' : ''}`}
+                  />
+                );
+              })}
+            </svg>
+
+            <div className="causal-col">
+              <div className="causal-col-head">
+                <span>{t('行动')}</span>
+                <span>{flowActions.length}</span>
+              </div>
+              {flowActions.map((action) => {
+                const key = `action-${action.id}`;
+                const group = action.groupId !== null ? groupById.get(action.groupId) : undefined;
+                const isDim = litKeys !== null && !litKeys.has(key);
+                const isFocus = focusKey === key;
+                return (
+                  <div
+                    key={key}
+                    data-flow-key={key}
+                    className={`causal-action${action.done ? ' is-done' : ''}${isDim ? ' is-dim' : ''}${isFocus ? ' is-focus' : ''}`}
+                    onMouseEnter={() => setFocusKey(key)}
+                  >
+                    {action.targetAmount === null ? (
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={action.done}
+                        aria-label={action.title}
+                        className={`ledger-chk${action.done ? ' is-done' : ''}`}
+                        disabled={busy}
+                        onClick={() => void onToggle(action.id, !action.done)}
+                      >
+                        {action.done ? '✓' : ''}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`ledger-chk${action.done ? ' is-done' : ''}`}
+                        aria-label={t('查看{name}详情', { name: action.title })}
+                        onClick={() => onOpen('action', action.id)}
+                      >
+                        {action.done ? '✓' : '◔'}
+                      </button>
+                    )}
+                    <div className="causal-action-main">
+                      <button
+                        type="button"
+                        className="causal-action-title"
+                        onClick={() => onOpen('action', action.id)}
+                      >
+                        {action.title}
+                      </button>
+                      {group && <span className="causal-action-sub">{group.title}</span>}
+                    </div>
+                    <span className="causal-action-badge">
+                      {action.targetAmount !== null
+                        ? `${action.totalAmount}/${action.targetAmount}${action.unit ? ` ${action.unit}` : ''}`
+                        : monthText(locale, action.scheduledMonth)}
+                    </span>
+                  </div>
+                );
+              })}
+              {flowActions.length === 0 && (
+                <p className="causal-col-empty">{t('当前范围暂无记录')}</p>
+              )}
+            </div>
+
+            <div className="causal-spacer" aria-hidden="true" />
+
+            <div className="causal-col">
+              <div className="causal-col-head">
+                <span>{t('目标栏目')}</span>
+                <span>{flowGoals.length}</span>
+              </div>
+              {flowGoals.map((goal) => {
+                const key = `goal-${goal.id}`;
+                const isDim = litKeys !== null && !litKeys.has(key);
+                const isFocus = focusKey === key;
+                const hasWaiting = state.conditions.some(
+                  (c) => c.goalId === goal.id && c.status === 'waiting',
+                );
+                return (
+                  <div
+                    key={key}
+                    data-flow-key={key}
+                    className={`causal-goal${isDim ? ' is-dim' : ''}${isFocus ? ' is-focus' : ''}`}
+                    onMouseEnter={() => setFocusKey(key)}
+                  >
+                    <div className="causal-goal-top">
+                      <span className="causal-goal-pct">{formatPercent(goal.percent)}</span>
+                      <time className="causal-goal-date" dateTime={goal.month}>
+                        {monthText(locale, goal.month)}
+                      </time>
+                    </div>
+                    <button
+                      type="button"
+                      className="causal-goal-title"
+                      onClick={() => onOpen('goal', goal.id)}
+                    >
+                      {goal.title}
+                    </button>
+                    <div className="causal-goal-rail">
+                      <div
+                        className="causal-goal-fill"
+                        style={{
+                          transform: `scaleX(${Math.max(0, Math.min(1, (goal.percent ?? 0) / 100))})`,
+                        }}
+                      />
+                    </div>
+                    <div className="causal-goal-foot">
+                      <span>
+                        {goal.completed}/{goal.total}
+                      </span>
+                      {hasWaiting && <span className="ledger-wait-signal">{t('待确认')}</span>}
+                    </div>
+                  </div>
+                );
+              })}
+              {flowGoals.length === 0 && <p className="causal-col-empty">{t('暂无目标')}</p>}
+            </div>
+
+            <div className="causal-spacer" aria-hidden="true" />
+
+            <div className="causal-col">
+              <div className="causal-col-head">
+                <span>{t('等待条件')}</span>
+                <span>{flowConditions.length}</span>
+              </div>
+              {flowConditions.map((cond) => {
+                const key = `condition-${cond.id}`;
+                const isDim = litKeys !== null && !litKeys.has(key);
+                const targetTitle = goalById.get(cond.goalId)?.title ?? t('未知目标');
+                const prepTitle =
+                  cond.preparationGoalId !== null
+                    ? goalById.get(cond.preparationGoalId)?.title
+                    : undefined;
+                const statusClass =
+                  cond.status === 'met' ? ' is-met' : cond.status === 'unmet' ? ' is-unmet' : '';
+                return (
+                  <div
+                    key={key}
+                    data-flow-key={key}
+                    className={`causal-gate${statusClass}${isDim ? ' is-dim' : ''}`}
+                    onMouseEnter={() => setFocusKey(key)}
+                  >
+                    <div className="causal-gate-head">
+                      <button
+                        type="button"
+                        className="causal-gate-title"
+                        onClick={() => onOpen('condition', cond.id)}
+                      >
+                        {cond.title}
+                      </button>
+                      <button
+                        type="button"
+                        className={`ledger-wait-pill${statusClass}`}
+                        disabled={busy}
+                        onClick={() => onEdit({ kind: 'condition', entity: cond })}
+                      >
+                        {t(conditionLabel[cond.status])}
+                      </button>
+                    </div>
+                    <div className="causal-gate-meta">
+                      <span>
+                        {t('用于')} {targetTitle}
+                      </span>
+                      {prepTitle && (
+                        <span>
+                          {t('当前准备：')}
+                          {prepTitle}
+                        </span>
+                      )}
+                      {cond.result && <span>{cond.result}</span>}
+                    </div>
+                    <div className="causal-gate-foot">
+                      <time className="causal-goal-date" dateTime={cond.month}>
+                        {monthText(locale, cond.month)}
+                      </time>
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => onEdit({ kind: 'condition', entity: cond })}
+                      >
+                        {t('编辑')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              {flowConditions.length === 0 && (
+                <p className="causal-col-empty">{t('当前范围暂无记录')}</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

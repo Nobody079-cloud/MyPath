@@ -150,4 +150,33 @@ test('archival folder tabs deliver ledger, causal flow, workflow, timeline, arch
   await page.screenshot({ path: '../build/dossier-mobile-light.png', fullPage: true });
   await page.getByRole('button', { name: '切换深色' }).click();
   await page.screenshot({ path: '../build/dossier-mobile-dark.png', fullPage: true });
+
+  // Widescreen proportion & container-query verification (1780px MacBook Pro & 2560px monitor)
+  await page.getByRole('button', { name: '切换浅色' }).click();
+  await page.setViewportSize({ width: 1780, height: 1100 });
+  const sheet1780 = await page.locator('.folder-sheet').boundingBox();
+  expect((sheet1780?.width ?? 0) / 1780).toBeGreaterThan(0.89);
+  await page.screenshot({ path: '../build/dossier-1780-filled-light.png' });
+
+  // Verify compact centered empty month state at 1780x1100 (no giant blank void)
+  await ledger
+    .getByRole('group', { name: '月份筛选尺' })
+    .getByRole('button', { name: /2039-12/ })
+    .click();
+  await expect(ledger.locator('.ledger-empty-stage')).toBeVisible();
+  await expect(ledger.getByRole('button', { name: '查看全年', exact: true })).toBeVisible();
+  await page.screenshot({ path: '../build/dossier-1780-empty-light.png' });
+
+  // Switch back to populated month for 1780 dark & 2560 ultrawide check
+  await ledger
+    .getByRole('group', { name: '月份筛选尺' })
+    .getByRole('button', { name: /2039-04/ })
+    .click();
+  await page.getByRole('button', { name: '切换深色' }).click();
+  await page.screenshot({ path: '../build/dossier-1780-filled-dark.png' });
+
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  const sheet2560 = await page.locator('.folder-sheet').boundingBox();
+  expect((sheet2560?.width ?? 0) / 2560).toBeGreaterThan(0.89);
+  await page.screenshot({ path: '../build/dossier-2560-filled-dark.png' });
 });
