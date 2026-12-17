@@ -9,6 +9,8 @@ import {
   Fragment,
   useEffect,
   useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent,
@@ -17,7 +19,9 @@ import {
 import {
   cardHeight,
   cardWidth,
+  columnWidth,
   nodeLabels,
+  traceRoutes,
   type Connection,
   type DiagramNode,
   type WorkflowGraph,
@@ -57,10 +61,12 @@ function edgeSpeed(position: number, start: number, end: number) {
   return Math.max(-1, Math.min(1, (after - before) / band));
 }
 
-function cardAtZoom(zoom: number) {
-  if (zoom >= 0.85) return { detail: 'full', width: cardWidth, height: cardHeight };
-  if (zoom >= 0.65) return { detail: 'compact', width: cardWidth, height: 74 };
-  if (zoom >= 0.35) return { detail: 'title', width: cardWidth, height: 48 };
+function cardAtZoom(zoom: number, fitOverview: boolean) {
+  if (!fitOverview) {
+    if (zoom >= 0.85) return { detail: 'full', width: cardWidth, height: cardHeight };
+    if (zoom >= 0.65) return { detail: 'compact', width: cardWidth, height: 74 };
+    if (zoom >= 0.35) return { detail: 'title', width: cardWidth, height: 48 };
+  }
   // Keep isolated markers large enough to pick without covering adjacent rows on very large maps.
   const side = Math.min(cardHeight, 18 / zoom);
   return { detail: 'square', width: side, height: side };
@@ -131,11 +137,12 @@ interface CanvasProps {
 export function WorkflowCanvas({ scopeKey = 'overview', ...props }: CanvasProps) {
   const storageKey =
     scopeKey === 'overview' ? 'mypath.workflow.layout.v1' : 'mypath.workflow.layout.v1.' + scopeKey;
-  return <Canvas key={storageKey} storageKey={storageKey} {...props} />;
+  return <Canvas key={storageKey} storageKey={storageKey} scopeKey={scopeKey} {...props} />;
 }
 
 function Canvas({
   storageKey,
+  scopeKey,
   graph,
   selectedKey,
   onSelect,
@@ -146,7 +153,7 @@ function Canvas({
   groupNames,
   onLink,
   onUnlink,
-}: Omit<CanvasProps, 'scopeKey'> & { storageKey: string }) {
+}: CanvasProps & { storageKey: string }) {
   const { t, locale } = useLanguage();
   const marker = useId();
   const frame = useRef<HTMLDivElement>(null);
@@ -286,6 +293,7 @@ function Canvas({
     cameraRef,
     zoom,
     zoomRef,
+    fitted,
     canZoomIn,
     canZoomOut,
     changeZoom,
@@ -293,7 +301,27 @@ function Canvas({
     reveal,
     panEvents,
   } = useCanvasViewport(bounds);
-  const card = cardAtZoom(zoom);
+  const overview = scopeKey === 'overview';
+  const hasNodes = positions.size > 0;
+  // An incoming branch can start far below the top track. Avoid opening
+  // on an empty corner, without resetting the camera on edits or expansion.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!overview || !box || !hasNodes) return;
+    if (selectedKey) {
+      const focus = positions.get(selectedKey)!;
+      reveal({ x: focus.x + wireGutter, y: focus.y }, { width: cardWidth, height: cardHeight });
+    } else if (
+      ![...positions.values()].some(
+        (p) =>
+          p.x + wireGutter + cardWidth <= box.clientWidth && p.y + cardHeight <= box.clientHeight,
+      )
+    ) {
+      changeZoom('fit');
+    }
+  }, [hasNodes]);
+  const card = cardAtZoom(zoom, overview && fitted);
+  const markers = card.detail === 'square';
   const offsetX = (cardWidth - card.width) / 2;
   const offsetY = (cardHeight - card.height) / 2;
   const cardOrigin = (p: Point) => ({ x: p.x + offsetX, y: p.y + offsetY });
@@ -307,11 +335,10 @@ function Canvas({
       }
     : null;
   const dirty = Object.keys(draft).length > 0;
-  const neighbors = new Set<string>();
-  for (const edge of graph.edges) {
-    if (edge.from === selectedKey) neighbors.add(edge.to);
-    if (edge.to === selectedKey) neighbors.add(edge.from);
-  }
+  const trace = useMemo(
+    () => (selectedKey && !link && !unlink ? traceRoutes(graph, selectedKey) : null),
+    [graph, selectedKey, link, unlink],
+  );
 
   function fitSize(width: number, height: number): Size {
     const available = frame.current?.parentElement?.clientWidth ?? width;
@@ -364,7 +391,7 @@ function Canvas({
       const view = box.getBoundingClientRect();
       const zoom = zoomRef.current;
       const camera = cameraRef.current;
-      const card = cardAtZoom(zoom);
+      const card = cardAtZoom(zoom, overview && fitted);
       const x =
         camera.x +
         (g.cursor.x - view.left) / zoom -
@@ -540,6 +567,51 @@ function Canvas({
   }
   return (
     <>
+      {overview && hasNodes && (
+        <div className="workflow-key">
+          {markers ? (
+            <>
+              <span>
+                <i data-marker="action" />
+                {t('行动')}
+              </span>
+              <span>
+                <i data-marker="shared" />
+                {t('共同行动')}
+              </span>
+              <span>
+                <i data-marker="goal" />
+                {t('目标')}
+              </span>
+              <span>
+                <i data-marker="condition" />
+                {t('等待条件')}
+              </span>
+              {groupNames.size > 0 && (
+                <span>
+                  <i data-marker="group" />
+                  {t('任务组')}
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              <span>
+                <i className="dependency" />
+                {t('任务先后')}
+              </span>
+              <span>
+                <i />
+                {t('行动贡献')}
+              </span>
+              <span>
+                <i className="condition" />
+                {t('前置条件')}
+              </span>
+            </>
+          )}
+        </div>
+      )}
       {unlink && (
         <div className="workflow-connect" role="status">
           {t('选择要取消的箭头')} · {positions.get(unlink.key)?.node.title}
@@ -570,6 +642,7 @@ function Canvas({
       )}
       <div
         className="workflow-frame"
+        data-overview={markers || undefined}
         ref={frame}
         style={size ?? undefined}
         onPointerDownCapture={(e) => {
@@ -591,7 +664,8 @@ function Canvas({
         onPointerCancel={(e) => finish(e, true)}
         onLostPointerCapture={(e) => finish(e, true)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+          if (e.key === 'Escape' && !e.defaultPrevented) {
+            if (!link && !unlink) onSelect(null);
             setLink(null);
             setUnlink(null);
           }
@@ -599,17 +673,18 @@ function Canvas({
         onClick={(e) => {
           const target = e.target;
           if (
-            unlink &&
             target instanceof Element &&
             target.closest('.workflow-scroll') &&
             !target.closest('button, .workflow-node-menu, [data-unlink-target]')
-          )
+          ) {
+            if (!unlink && !link) onSelect(null);
             setUnlink(null);
+          }
         }}
       >
         <WorkflowRuler
           headers={graph.headers}
-          yearsOnly={card.detail === 'square'}
+          yearsOnly={markers}
           gutter={wireGutter}
           zoom={zoom}
           scroller={scroller}
@@ -649,8 +724,8 @@ function Canvas({
                       viewBox="0 0 10 8"
                       refX="9"
                       refY="4"
-                      markerWidth="8"
-                      markerHeight="7"
+                      markerWidth={markers ? 4 : 8}
+                      markerHeight={markers ? 3.5 : 7}
                       orient="auto"
                     >
                       <path className={'arrow-head ' + k} d="M0 0 L10 4 L0 8 Z" />
@@ -669,7 +744,15 @@ function Canvas({
                     b = positions.get(edge.to);
                   if (!a || !b) return null;
                   const selectable = !!unlink && unlinkChoices(edge, unlink.key).length > 0;
-                  const path = edgePath(cardOrigin(a), cardOrigin(b), card);
+                  const lit = trace?.edges.has(edge);
+                  const shared =
+                    edge.kind === 'action' && a.node.kind === 'action' && a.node.shared;
+                  const links = graph.outgoing.get(edge.from)!;
+                  const split =
+                    links.length > 1 &&
+                    (b.x - a.x >= 3 * columnWidth ||
+                      links.some((other) => positions.get(other.to)!.x < b.x));
+                  const path = edgePath(cardOrigin(a), cardOrigin(b), card, split);
                   const choose = () => {
                     if (unlink && selectable)
                       setUnlink({ ...unlink, edge: edge.from + '/' + edge.to });
@@ -699,7 +782,7 @@ function Canvas({
                           ? selectable
                             ? 'unlink-target'
                             : 'workflow-muted'
-                          : selectedKey && selectedKey !== edge.from && selectedKey !== edge.to
+                          : trace && !lit
                             ? 'workflow-muted'
                             : undefined
                       }
@@ -712,13 +795,27 @@ function Canvas({
                         className={'workflow-edge ' + edge.kind}
                         d={path}
                         style={
-                          card.detail === 'square'
+                          markers
                             ? {
-                                strokeWidth: Math.min((selectable ? 2 : 1) / zoom, card.width / 6),
+                                stroke:
+                                  edge.kind === 'action' && !shared && !lit
+                                    ? 'var(--dependency)'
+                                    : undefined,
+                                opacity: shared || lit ? 1 : undefined,
+                                strokeWidth: Math.min(
+                                  (selectable || lit ? 2.4 : shared ? 2.15 : 1.6) / zoom,
+                                  card.width / 6,
+                                ),
+                                strokeDasharray:
+                                  edge.kind === 'condition' ? `${4 / zoom} ${5 / zoom}` : undefined,
                               }
                             : undefined
                         }
-                        markerEnd={'url(#' + marker + (selectable ? 'unlink' : edge.kind) + ')'}
+                        markerEnd={
+                          !markers || selectable || lit
+                            ? 'url(#' + marker + (selectable ? 'unlink' : edge.kind) + ')'
+                            : undefined
+                        }
                       />
                     </g>
                   );
@@ -726,7 +823,12 @@ function Canvas({
               </svg>
               {[...positions].map(([key, p]) => {
                 const { node } = p;
-                const square = card.detail === 'square';
+                const shape =
+                  node.kind === 'action' && node.shared
+                    ? 'shared'
+                    : node.kind === 'preparation'
+                      ? 'goal'
+                      : node.kind;
                 const origin = cardOrigin(p);
                 const held = drag?.key === key;
                 const canUnlink =
@@ -737,8 +839,9 @@ function Canvas({
                       type="button"
                       data-workflow-node={key}
                       data-detail={card.detail}
+                      data-marker={markers ? shape : undefined}
                       title={node.title}
-                      className={`workflow-node ${node.kind}${selectedKey && selectedKey !== key && !neighbors.has(key) ? ' workflow-muted' : ''}${held ? ' is-dragging' : ''}`}
+                      className={`workflow-node ${node.kind}${trace && !trace.nodes.has(key) ? ' workflow-muted' : ''}${held ? ' is-dragging' : ''}`}
                       aria-pressed={selectedKey === key}
                       aria-expanded={node.kind === 'group' ? expanded.has(node.id) : undefined}
                       aria-label={`${t(nodeLabels[node.kind])} ${node.title} · ${monthText(locale, node.month)} · ${node.status}`}
@@ -815,9 +918,9 @@ function Canvas({
                       className="workflow-node-menu"
                       ref={menuKey === key ? menu : undefined}
                       style={{
-                        left: square ? origin.x + card.width / 2 : origin.x + card.width - 32,
-                        top: square ? origin.y - 20 / zoom : origin.y + 2,
-                        transform: square ? `scale(${1 / zoom})` : undefined,
+                        left: markers ? origin.x + card.width / 2 : origin.x + card.width - 32,
+                        top: markers ? origin.y - 20 / zoom : origin.y + 2,
+                        transform: markers ? `scale(${1 / zoom})` : undefined,
                       }}
                       data-detail={card.detail}
                       data-open={menuKey === key}
@@ -850,7 +953,7 @@ function Canvas({
                         <div
                           className="workflow-node-options"
                           style={
-                            !square && zoom < 1 ? { transform: `scale(${1 / zoom})` } : undefined
+                            !markers && zoom < 1 ? { transform: `scale(${1 / zoom})` } : undefined
                           }
                           role="group"
                           aria-label={t('{name}的操作', { name: node.title })}
@@ -972,6 +1075,11 @@ function Canvas({
               {t('适合全图')}
             </button>
           </div>
+          {markers && selectedKey && (
+            <span className="workflow-selection" role="status">
+              {positions.get(selectedKey)?.node.title}
+            </span>
+          )}
           <button
             className="workflow-grip"
             aria-label={t('调整画布大小')}

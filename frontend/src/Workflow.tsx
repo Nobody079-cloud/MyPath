@@ -65,25 +65,8 @@ export function Workflow({
     : [];
   return (
     <section className="workflow" aria-label={groupId === null ? t('规划工作流') : t('组内关系图')}>
-      {graph.positions.size === 0 ? (
+      {graph.positions.size === 0 && (
         <p className="workflow-empty">{groupId === null ? t('暂无规划') : t('暂无成员')}</p>
-      ) : (
-        groupId === null && (
-          <div className="workflow-key">
-            <span>
-              <i className="dependency" />
-              {t('任务先后')}
-            </span>
-            <span>
-              <i />
-              {t('行动贡献')}
-            </span>
-            <span>
-              <i className="condition" />
-              {t('前置条件')}
-            </span>
-          </div>
-        )
       )}
       <WorkflowCanvas
         graph={graph}

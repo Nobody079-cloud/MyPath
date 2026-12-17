@@ -110,6 +110,7 @@ export function useCanvasViewport(bounds: Bounds) {
   const [camera, setCamera] = useState<Point>({ x: 0, y: 0 });
   const cameraRef = useRef(camera);
   const [zoom, setZoom] = useState(1);
+  const [fitted, setFitted] = useState(false);
   const zoomRef = useRef(zoom);
   const lastNativeScroll = useRef<Point>({ x: 0, y: 0 });
   const lastScrollTarget = useRef<Point>({ x: 0, y: 0 });
@@ -251,6 +252,7 @@ export function useCanvasViewport(bounds: Bounds) {
         : { x: old.x + target.x / current, y: old.y + target.y / current };
     zoomRef.current = next;
     setZoom(next);
+    setFitted((wasFitted) => factor === 'fit' || (wasFitted && factor <= 1));
     moveCamera({ x: focus.x - target.x / next, y: focus.y - target.y / next });
   }
 
@@ -364,6 +366,7 @@ export function useCanvasViewport(bounds: Bounds) {
     cameraRef,
     zoom,
     zoomRef,
+    fitted,
     panBy,
     reveal,
     canZoomIn: zoom < maxZoom,

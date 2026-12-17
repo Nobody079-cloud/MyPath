@@ -1,11 +1,21 @@
 .workflow {
   --flow-line: var(--fg);
   --flow-condition: var(--warning);
+  --route-paper: var(--bg);
+  --route-ink: color-mix(in srgb, var(--fg) 74%, #865317);
+  --route-action: color-mix(in srgb, var(--dependency) 86%, var(--fg));
+  --route-wait: var(--warning);
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-md, 10px);
   overflow: hidden;
   background: var(--surface);
+}
+:root[data-scheme='dark'] .workflow {
+  --route-paper: color-mix(in srgb, var(--bg) 32%, #101318);
+  --route-ink: color-mix(in srgb, var(--fg) 25%, #fff2d9);
+  --route-action: color-mix(in srgb, var(--dependency) 45%, #afc3da);
+  --route-wait: color-mix(in srgb, var(--warning) 30%, #ffad8f);
 }
 .sheet-workflow > .workflow {
   border: 0;
@@ -22,12 +32,18 @@
   font-size: 12px;
   border-bottom: 1px solid var(--border);
 }
+@media (max-width: 570px) {
+  .workflow-key {
+    gap: 8px 12px;
+    padding: 10px 12px;
+  }
+}
 .workflow-key span {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
-.workflow-key i {
+.workflow-key i:where(:not([data-marker])) {
   width: 24px;
   border-top: 2px solid var(--flow-line);
 }
@@ -364,30 +380,124 @@ body:has(.workflow-node.is-dragging) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.workflow-node[data-detail='square'] {
+.workflow-frame[data-overview] {
+  --flow-line: var(--route-ink);
+  --flow-condition: var(--route-wait);
+}
+.workflow-frame[data-overview] .workflow-scroll {
+  background: var(--route-paper);
+}
+.workflow-frame[data-overview] .workflow-muted {
+  opacity: 0.23;
+}
+.workflow-frame[data-overview] .workflow-lines .workflow-muted {
+  opacity: 0.14;
+}
+.workflow-selection {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg);
+  font-size: 13px;
+}
+.workflow [data-marker] {
+  position: relative;
+  width: 14px;
+  height: 14px;
+}
+.workflow .workflow-node[data-marker] {
+  position: absolute;
   padding: 0;
   border: 0;
-  border-radius: 4px;
-  background: var(--muted);
+  border-radius: 50%;
+  background: transparent;
   box-shadow: none;
 }
-.workflow-node:is(.group, .preparation)[data-detail='square'] {
-  background: var(--dependency);
+.workflow [data-marker]::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: 62%;
+  height: 62%;
+  background: var(--route-action);
+  border-radius: 50%;
+  pointer-events: none;
 }
-.workflow-node.goal[data-detail='square'] {
-  background: var(--fg);
+.workflow [data-marker='shared']::before {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    116deg,
+    var(--route-ink) 44%,
+    transparent 45% 55%,
+    var(--route-ink) 56%
+  );
 }
-.workflow-node.condition[data-detail='square'] {
-  background: var(--warning);
+.workflow [data-marker='goal']::before {
+  width: 110%;
+  height: 110%;
+  background: radial-gradient(
+    circle closest-side,
+    var(--route-ink) 38%,
+    var(--route-paper) 43% 74%,
+    var(--route-ink) 80% 94%,
+    transparent 100%
+  );
+}
+.workflow [data-marker='condition']::before {
+  width: 72%;
+  height: 72%;
+  background: var(--route-wait);
+  border-radius: 18%;
+  transform: rotate(45deg);
+}
+.workflow [data-marker='group']::before {
+  width: 85%;
+  height: 85%;
+  border-radius: 28%;
+  background: linear-gradient(
+    var(--route-action) 40%,
+    transparent 41% 59%,
+    var(--route-action) 60%
+  );
+}
+.workflow-node[data-marker]:is(:hover, :focus-visible, [aria-pressed='true']) {
+  outline: none;
+}
+.workflow-node[data-marker]:is(:hover, :focus-visible, [aria-pressed='true'])::after {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle closest-side,
+    transparent 86%,
+    var(--route-ink) 88% 95%,
+    transparent 97%
+  );
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workflow-frame[data-overview] :is(.workflow-node, .workflow-lines g) {
+    transition: opacity 160ms var(--ease-out);
+  }
 }
 .workflow-node-menu[data-detail='square'] {
   visibility: hidden;
   transform-origin: left top;
 }
-.workflow-node[data-detail='square']:is(:hover, :focus, [aria-pressed='true'])
-  + .workflow-node-menu,
+.workflow-node[data-detail='square']:is(:hover, :focus-visible) + .workflow-node-menu,
 .workflow-node-menu[data-detail='square']:is(:hover, :focus-within, [data-open='true']) {
   visibility: visible;
+}
+@media (hover: none) {
+  .workflow-node[data-marker][aria-pressed='true'] + .workflow-node-menu {
+    visibility: visible;
+  }
 }
 .workflow-node-menu[data-detail='square'] .workflow-menu-toggle {
   height: 20px;

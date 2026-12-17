@@ -4,6 +4,8 @@ import type { Condition, State } from './types';
 
 export const cardWidth = 180;
 export const cardHeight = 96;
+export const columnWidth = cardWidth + 74;
+export const rowHeight = cardHeight + 48;
 export const nodeLabels = {
   action: '行动',
   group: '任务组',
@@ -26,7 +28,7 @@ export type DiagramNode = {
   status: string;
 } & (
   | { kind: 'group'; parentId: number | null }
-  | { kind: 'action'; parentId: number | null }
+  | { kind: 'action'; parentId: number | null; shared: boolean }
   | { kind: 'condition'; result: string }
   | { kind: 'goal' | 'preparation' }
 );
@@ -44,6 +46,8 @@ export interface WorkflowGraph {
   positions: Map<string, { node: DiagramNode; x: number; y: number }>;
   headers: { month: string; x: number; width: number }[];
   edges: Connection[];
+  incoming: Map<string, Connection[]>;
+  outgoing: Map<string, Connection[]>;
   width: number;
   height: number;
 }
@@ -152,6 +156,7 @@ export function buildDiagram(
       key,
       id: a.id,
       kind: 'action',
+      shared: goals.size > 1,
       parentId: a.groupId,
       title: a.title,
       month: a.scheduledMonth,
@@ -305,18 +310,19 @@ function arrange(nodes: Map<string, DiagramNode>, edges: Connection[]): Workflow
     if (entries) entries.push(node);
     else months.set(node.month, [node]);
   }
-  const incoming = new Map<string, string[]>();
+  const incoming = new Map<string, Connection[]>();
+  const outgoing = new Map<string, Connection[]>();
   for (const edge of edges) {
     const sources = incoming.get(edge.to);
-    if (sources) sources.push(edge.from);
-    else incoming.set(edge.to, [edge.from]);
+    if (sources) sources.push(edge);
+    else incoming.set(edge.to, [edge]);
+    const targets = outgoing.get(edge.from);
+    if (targets) targets.push(edge);
+    else outgoing.set(edge.from, [edge]);
   }
 
   const inset = 24;
-  const columnWidth = cardWidth + 74;
-  const rowHeight = cardHeight + 28;
   let nextX = inset;
-  let bottom = inset;
   const positions: WorkflowGraph['positions'] = new Map();
   const headers: WorkflowGraph['headers'] = [];
   for (const [month, entries] of [...months].sort(([a], [b]) => a.localeCompare(b))) {
@@ -326,26 +332,141 @@ function arrange(nodes: Map<string, DiagramNode>, edges: Connection[]): Workflow
     while (remaining.size) {
       const candidates = [...remaining.values()];
       const ready = candidates.filter(
-        (node) => !(incoming.get(node.key) ?? []).some((source) => remaining.has(source)),
+        (node) => !incoming.get(node.key)?.some((edge) => remaining.has(edge.from)),
       );
       const layer = ready.length ? ready : candidates.slice(0, 1);
       const rows = Math.ceil(Math.sqrt(layer.length * 1.5));
       layer.forEach((node, index) => {
-        const y = inset + (index % rows) * rowHeight;
         const x = nextX + Math.floor(index / rows) * columnWidth;
-        positions.set(node.key, { node, x, y });
+        positions.set(node.key, { node, x, y: 0 });
         remaining.delete(node.key);
-        bottom = Math.max(bottom, y + cardHeight);
       });
       nextX += Math.ceil(layer.length / rows) * columnWidth;
     }
     headers.push({ month, x: firstX, width: nextX - firstX - columnWidth + cardWidth });
   }
+  const bottom = arrangeTracks(positions, incoming, outgoing, inset);
   return {
     positions,
     headers,
     edges,
+    incoming,
+    outgoing,
     width: Math.max(cardWidth + 2 * inset, nextX - columnWidth + cardWidth + inset),
     height: bottom + inset,
   };
+}
+
+// The ruler owns x. Follow forward links back from their destinations to keep
+// each chain on one row. Backward links (including cycles) remain visible.
+function arrangeTracks(
+  positions: WorkflowGraph['positions'],
+  incoming: WorkflowGraph['incoming'],
+  outgoing: WorkflowGraph['outgoing'],
+  inset: number,
+) {
+  const ordered = [...positions.values()].sort((a, b) => a.x - b.x);
+  const starts = new Map<string, number>();
+  const ends: number[] = [];
+  const placed = new Set<string>();
+  const spans = new Map<number, { start: number; end: number }[]>();
+  let top = 0;
+  let bottom = 0;
+  function place(p: (typeof ordered)[number], row: number, end: number) {
+    p.y = row;
+    placed.add(p.node.key);
+    top = Math.min(top, row);
+    bottom = Math.max(bottom, row);
+    const span = { start: p.x, end };
+    const line = spans.get(row);
+    if (line) line.push(span);
+    else spans.set(row, [span]);
+  }
+
+  // Reserve the preparation → condition → goal tracks first. Stop at
+  // forks so that a shared predecessor can later sit between its targets.
+  for (const p of ordered) {
+    const { node, x } = p;
+    let start = x;
+    for (const edge of incoming.get(node.key) ?? []) {
+      start = Math.min(start, starts.get(edge.from) ?? x);
+    }
+    starts.set(node.key, start);
+    if (start === x || outgoing.get(node.key)?.some((e) => positions.get(e.to)!.x > x)) continue;
+    const free = ends.findIndex((end) => end < start);
+    const track = free < 0 ? ends.length : free;
+    ends[track] = x;
+    let head = p;
+    place(p, track * 4, x);
+    while (true) {
+      const edge = incoming.get(head.node.key)?.find((e) => e.kind === 'condition');
+      if (!edge || outgoing.get(edge.from)!.length > 1) break;
+      const previous = positions.get(edge.from)!;
+      if (previous.x >= head.x) break;
+      place(previous, head.y, head.x);
+      head = previous;
+    }
+  }
+
+  // Fill connected runs from right to left. Reserve the horizontal part
+  // up to the next column, so a later input cannot land on a long line.
+  const center = (ends.length - 1) * 2;
+  const isolated = [];
+  ordered.sort((a, b) => b.x - a.x || starts.get(a.node.key)! - starts.get(b.node.key)!);
+  for (const p of ordered) {
+    if (placed.has(p.node.key)) continue;
+    const targets = (outgoing.get(p.node.key) ?? [])
+      .map((e) => positions.get(e.to)!)
+      .filter((t) => t.x > p.x)
+      .sort((a, b) => a.x - b.x);
+    const next = targets[0];
+    if (!next) {
+      isolated.push(p);
+      continue;
+    }
+    // Direct goal links set the axis of a shared action, even when it
+    // also has intermediate dependencies on one of the routes.
+    const goals = targets.filter((t) => t.node.kind === 'goal' || t.node.kind === 'preparation');
+    const lanes = (goals.length > 1 ? goals : targets).map((t) => t.y);
+    const middle = Math.round((Math.min(...lanes) + Math.max(...lanes)) / 2);
+    const side = middle < center ? -1 : 1;
+    const outside =
+      targets.length === 1 &&
+      ((next.node.kind === 'preparation' && next.x - p.x > columnWidth) ||
+        (next.node.kind === 'goal' &&
+          incoming.get(next.node.key)!.some((e) => e.kind === 'condition')));
+    const preferred = middle + (outside ? side : 0);
+    let row = preferred;
+    for (let step = 1; spans.get(row)?.some((s) => s.start < next.x && s.end >= p.x); step++) {
+      row = preferred + side * (step % 2 ? Math.ceil(step / 2) : -step / 2);
+    }
+    place(p, row, next.x - 1);
+  }
+  // Keep unlinked items in a compact grid outside of active routes.
+  const first = top;
+  for (const p of isolated) {
+    let row = first;
+    while (spans.get(row)?.some((s) => s.start <= p.x && s.end >= p.x)) row++;
+    place(p, row, p.x);
+  }
+  for (const p of ordered) p.y = inset + (p.y - top) * rowHeight;
+  return inset + (bottom - top) * rowHeight + cardHeight;
+}
+
+// Walk each direction separately. An upstream fork must not light up a
+// sibling goal, even when both goals share an action.
+export function traceRoutes(graph: WorkflowGraph, key: string) {
+  const nodes = new Set<string>();
+  const edges = new Set<Connection>();
+  for (const direction of ['incoming', 'outgoing'] as const) {
+    const visit = new Set([key]);
+    for (const current of visit) {
+      nodes.add(current);
+      for (const edge of graph[direction].get(current) ?? []) {
+        edges.add(edge);
+        visit.add(direction === 'incoming' ? edge.from : edge.to);
+      }
+    }
+  }
+  return { nodes, edges };
 }
